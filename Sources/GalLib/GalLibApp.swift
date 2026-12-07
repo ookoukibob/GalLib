@@ -252,7 +252,7 @@ private struct RuntimeSettingsView: View {
                     LabeledContent("当前游戏", value: game)
                 }
                 HStack {
-                    Button("请求退出") {
+                    Button("终止进程") {
                         runtime.stop()
                     }
                     .disabled(!runtime.isRunning)

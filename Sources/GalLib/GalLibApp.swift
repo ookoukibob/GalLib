@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct GalLibApp: App {
@@ -12,6 +14,8 @@ struct GalLibApp: App {
 }
 
 private struct ContentView: View {
+    @StateObject private var library = GameLibraryStore()
+    @StateObject private var runtime = RuntimeController()
     @State private var selection: SidebarItem? = .library
 
     var body: some View {
@@ -24,9 +28,12 @@ private struct ContentView: View {
             .navigationTitle("GalLib")
         } detail: {
             switch selection ?? .library {
-            case .library: LibraryPlaceholder()
-            case .runtime: RuntimePlaceholder()
-            case .settings: SettingsPlaceholder()
+            case .library:
+                LibraryView(library: library, runtime: runtime)
+            case .runtime:
+                RuntimeSettingsView(library: library, runtime: runtime)
+            case .settings:
+                SettingsView()
             }
         }
     }
@@ -53,35 +60,254 @@ private enum SidebarItem: String, CaseIterable, Identifiable {
     }
 }
 
-private struct LibraryPlaceholder: View {
+private struct LibraryView: View {
+    @ObservedObject var library: GameLibraryStore
+    @ObservedObject var runtime: RuntimeController
+    @State private var selectedGameID: UUID?
+    @State private var alertMessage: String?
+
+    private var selectedGame: GameEntry? {
+        library.games.first { $0.id == selectedGameID }
+    }
+
     var body: some View {
-        ContentUnavailableView(
-            "还没有游戏",
-            systemImage: "gamecontroller",
-            description: Text("导入本地 Galgame 文件夹后，它们会显示在这里。")
-        )
+        HStack(spacing: 0) {
+            List(selection: $selectedGameID) {
+                ForEach(library.games) { game in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(game.title)
+                            .font(.headline)
+                            .lineLimit(1)
+                        Text(game.detectedLayout)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                    .tag(game.id)
+                    .contextMenu {
+                        Button("从游戏库移除", role: .destructive) {
+                            library.remove(game)
+                            if selectedGameID == game.id { selectedGameID = nil }
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .frame(minWidth: 250, idealWidth: 280)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        importGame()
+                    } label: {
+                        Label("导入游戏", systemImage: "plus")
+                    }
+                }
+            }
+
+            Divider()
+
+            Group {
+                if let game = selectedGame {
+                    gameDetail(game)
+                } else if library.games.isEmpty {
+                    ContentUnavailableView(
+                        "游戏库为空",
+                        systemImage: "gamecontroller",
+                        description: Text("导入包含 data.xp3 或 startup.tjs 的本地游戏目录。")
+                    )
+                } else {
+                    ContentUnavailableView(
+                        "选择一个游戏",
+                        systemImage: "rectangle.stack",
+                        description: Text("从左侧列表选择游戏以查看信息或启动。")
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         .navigationTitle("游戏库")
+        .alert("GalLib", isPresented: Binding(
+            get: { alertMessage != nil },
+            set: { if !$0 { alertMessage = nil } }
+        )) {
+            Button("确定", role: .cancel) { alertMessage = nil }
+        } message: {
+            Text(alertMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private func gameDetail(_ game: GameEntry) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(game.title)
+                    .font(.largeTitle.weight(.semibold))
+                Text(game.rootPath)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 10) {
+                GridRow {
+                    Text("识别入口")
+                        .foregroundStyle(.secondary)
+                    Text(game.detectedLayout)
+                }
+                GridRow {
+                    Text("导入时间")
+                        .foregroundStyle(.secondary)
+                    Text(game.importedAt.formatted(date: .abbreviated, time: .shortened))
+                }
+                GridRow {
+                    Text("上次游玩")
+                        .foregroundStyle(.secondary)
+                    Text(game.lastPlayedAt?.formatted(date: .abbreviated, time: .shortened) ?? "从未启动")
+                }
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    do {
+                        try runtime.launch(game: game, runtimePath: library.runtimePath)
+                        library.markPlayed(game)
+                    } catch {
+                        alertMessage = error.localizedDescription
+                    }
+                } label: {
+                    Label("启动游戏", systemImage: "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(runtime.isRunning)
+
+                Button(role: .destructive) {
+                    library.remove(game)
+                    selectedGameID = nil
+                } label: {
+                    Label("移除", systemImage: "trash")
+                }
+            }
+
+            if runtime.isRunning {
+                Label("正在运行：\(runtime.runningGameTitle ?? "游戏")", systemImage: "gamecontroller.fill")
+                    .foregroundStyle(.green)
+            }
+
+            Spacer()
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func importGame() {
+        let panel = NSOpenPanel()
+        panel.title = "选择 Galgame 文件夹"
+        panel.message = "选择包含 data.xp3、data/startup.tjs 或 startup.tjs 的游戏目录。"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try library.importGame(from: url)
+        } catch {
+            alertMessage = error.localizedDescription
+        }
     }
 }
 
-private struct RuntimePlaceholder: View {
+private struct RuntimeSettingsView: View {
+    @ObservedObject var library: GameLibraryStore
+    @ObservedObject var runtime: RuntimeController
+    @State private var alertMessage: String?
+
     var body: some View {
-        ContentUnavailableView(
-            "尚未配置运行时",
-            systemImage: "shippingbox",
-            description: Text("这里将管理上游 KiriKiri 运行时及其版本。")
-        )
+        Form {
+            Section("KiriKiri 运行时") {
+                LabeledContent("当前运行时") {
+                    Text(library.runtimePath ?? "尚未配置")
+                        .foregroundStyle(library.runtimePath == nil ? .secondary : .primary)
+                        .textSelection(.enabled)
+                }
+
+                HStack {
+                    Button("选择运行时…") {
+                        chooseRuntime()
+                    }
+                    if library.runtimePath != nil {
+                        Button("清除") {
+                            library.runtimePath = nil
+                        }
+                    }
+                }
+
+                Text("选择上游构建的 krkrz.app，或其中 Contents/MacOS/krkrz 可执行文件。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("进程状态") {
+                LabeledContent("状态", value: runtime.statusMessage)
+                if let game = runtime.runningGameTitle {
+                    LabeledContent("当前游戏", value: game)
+                }
+                HStack {
+                    Button("请求退出") {
+                        runtime.stop()
+                    }
+                    .disabled(!runtime.isRunning)
+
+                    Button("打开最近日志") {
+                        runtime.openLastLog()
+                    }
+                    .disabled(runtime.lastLogPath == nil)
+                }
+            }
+
+            Section("运行时策略") {
+                LabeledContent("集成方式", value: "独立进程")
+                LabeledContent("引擎来源", value: "上游 KiriKiri Z / SDL3")
+                Text("GalLib 不重写 TJS、KAG 或 XP3。每个游戏由独立的上游运行时进程负责执行。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .padding()
         .navigationTitle("运行时")
+        .alert("GalLib", isPresented: Binding(
+            get: { alertMessage != nil },
+            set: { if !$0 { alertMessage = nil } }
+        )) {
+            Button("确定", role: .cancel) { alertMessage = nil }
+        } message: {
+            Text(alertMessage ?? "")
+        }
+    }
+
+    private func chooseRuntime() {
+        let panel = NSOpenPanel()
+        panel.title = "选择 KiriKiri 运行时"
+        panel.message = "选择 krkrz.app，或直接选择 krkrz 可执行文件。"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        library.runtimePath = url.path
     }
 }
 
-private struct SettingsPlaceholder: View {
+private struct SettingsView: View {
     var body: some View {
         Form {
             LabeledContent("应用版本", value: "0.1.0-dev")
-            LabeledContent("目标平台", value: "macOS 14+")
-            LabeledContent("运行时策略", value: "Upstream-first")
+            LabeledContent("最低系统版本", value: "macOS 14+")
+            LabeledContent("客户端语言", value: "Swift / SwiftUI")
+            LabeledContent("引擎策略", value: "Upstream-first")
         }
+        .formStyle(.grouped)
         .padding()
         .navigationTitle("设置")
     }

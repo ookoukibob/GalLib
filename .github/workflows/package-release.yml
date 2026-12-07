@@ -1,0 +1,91 @@
+name: Package and Release
+
+on:
+  workflow_run:
+    workflows: ["Upstream KiriKiri Runtime Probe"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: gallib-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: macos-15-arm64
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact runtime-tested source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Download the matching KiriKiri runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: kirikiri-krkrz-macos-arm64
+          path: dist/runtime
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Build GalLib
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "arm64"
+          swift build --configuration release
+          APP="dist/GalLib.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Runtimes"
+          cp ".build/release/GalLib" "$APP/Contents/MacOS/GalLib"
+          ditto "dist/runtime/krkrz.app" "$APP/Contents/Resources/Runtimes/krkrz.app"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>GalLib</string>
+            <key>CFBundleIdentifier</key><string>dev.ookoukibob.gallib</string>
+            <key>CFBundleName</key><string>GalLib</string>
+            <key>CFBundleDisplayName</key><string>GalLib</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0-alpha.1</string>
+            <key>CFBundleVersion</key><string>${{ github.event.workflow_run.run_number }}</string>
+            <key>LSMinimumSystemVersion</key><string>14.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$APP/Contents/Info.plist"
+          chmod +x "$APP/Contents/MacOS/GalLib"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          file "$APP/Contents/MacOS/GalLib"
+          lipo -archs "$APP/Contents/MacOS/GalLib" | grep -q arm64
+          test -x "$APP/Contents/Resources/Runtimes/krkrz.app/Contents/MacOS/krkrz"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/GalLib-macos-arm64.zip"
+          shasum -a 256 "dist/GalLib-macos-arm64.zip" > "dist/GalLib-macos-arm64.zip.sha256"
+          cat "dist/GalLib-macos-arm64.zip.sha256"
+
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v0.1.0-alpha.1
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/GalLib-macos-arm64.zip dist/GalLib-macos-arm64.zip.sha256 --clobber
+          else
+            gh release create "$TAG" \
+              dist/GalLib-macos-arm64.zip \
+              dist/GalLib-macos-arm64.zip.sha256 \
+              --target "$TARGET_SHA" \
+              --title "GalLib 0.1.0 Alpha 1" \
+              --prerelease \
+              --notes "First Apple Silicon macOS package. Includes the GalLib client and the pinned Wamsoft KiriKiri Z SDL3 runtime. Unsigned for Developer ID distribution and not notarized; macOS may require manual approval on first launch. Compatibility with individual commercial titles is not guaranteed."
+          fi

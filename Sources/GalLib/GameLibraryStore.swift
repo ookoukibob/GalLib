@@ -112,7 +112,7 @@ final class GameLibraryStore: ObservableObject {
 
     private func load() {
         guard let data = try? Data(contentsOf: dataFileURL),
-              let saved = try? JSONDecoder().decode(LibrarySnapshot.self, from: data) else {
+              let saved = try? JSONDecoder.iso8601.decode(LibrarySnapshot.self, from: data) else {
             return
         }
         games = saved.games
@@ -136,6 +136,14 @@ private enum GameLibraryImportError: LocalizedError {
 
     var errorDescription: String? {
         "这个游戏已经在库中了。"
+    }
+}
+
+private extension JSONDecoder {
+    static var iso8601: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
     }
 }
 

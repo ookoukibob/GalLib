@@ -43,6 +43,10 @@ SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
 
 运行时构建步骤、固定依赖版本与验证结果见 `docs/local-build-report.md`。
 
+Windows 专属插件（`win32dialog`、`windowEx`、`layerExDraw` 等）在当前 SDL 变体中
+不参与构建，这是上游 umbrella 的既有门控，不是本机环境问题。缺口清单、`win32dialog`
+的触发路径与可移植性评估见 `docs/windows-plugin-compat-audit.md`。
+
 ## 原则
 
 1. 使用可追溯的公开发行快照，不跟随浮动开发分支。

@@ -283,10 +283,72 @@ dist/GalLib.app/Contents/
   （`Fix runtime probe paths and harden packaging workflow`），已推送到 `main`。
 - Runtime Probe：推送后触发 run
   https://github.com/ookoukibob/GalLib/actions/runs/47865339209 ，
-  状态为 `queued`、尚无 runner 开始执行；因此**不能据此声称 CI 构建通过**。
-- Package and Release：未触发；仓库当前无 Release。发布步骤已改为显式 opt-in，
+  状态随后变为 `in_progress`，最终在 “Configure native Apple Silicon runtime” 步骤 **failure**
+  （详见第 11 节）；因此**不能据此声称 CI 构建通过**。
+- Package and Release：因 Runtime Probe 失败而被正确跳过（run `47870667169`）；
+  仓库当前无 Release。发布步骤为显式 opt-in，
   需设置仓库变量 `GALLIB_ALLOW_RELEASE=true` 才会上传 prerelease。
 - macOS CI：本次提交的改动不匹配其 `paths` 过滤（`Package.swift` / `Sources/**` /
   `macos.yml` 均未改动），因此未触发；最近一次可见 run `47842073666` 在
   `Run actions/checkout@v4` 步骤失败，非源码编译失败。要验证需后续修改 Swift 源文件
   或在 workflow 中增加手工触发入口。
+
+## 11. 2026-12-08 GUI 集成验收
+
+### 11.1 环境与被测版本
+
+- macOS 27.2.1 (26B131) / Apple M4 / arm64；Swift 6.4.2，本地构建仍使用
+  `SDKROOT=MacOSX26.5.sdk` + `--disable-sandbox`。
+- 仓库 HEAD / origin/main：`f6c9ff3bb7e2934a8c2d0b4bd3fdb6a4fa98e745ca241e432f7a95d6682cd314`，工作区干净。
+- 实际测试的是 `dist/GalLib.app`；其主程序 SHA256
+  `65ec4b477979cbd54644610fa1291537ddcf01cf3203a9ff79b6554dea7c2feb`，
+  与 ZIP 解压出的二进制一致；`Sources/` 与 `Package.swift` 均早于该二进制，故对应当前源码。
+- GUI 权限：本轮开始时屏幕录制仍缺失；经系统授权引导后 `screen_recording=true`、
+  `all_granted=true`，随后关闭旧实例并以最新构建重新启动后再验收。
+
+### 11.2 GUI 验收结果
+
+| 测试项 | 结果 | 证据 |
+|---|---|---|
+| 应用启动 | PASS | 重新启动 PID 74418，窗口标题“游戏库”，900×652，持续存活 |
+| 主界面 | PASS | AX 树显示侧边栏三项（游戏库/运行时/设置）、工具栏“导入游戏”、详情区与空状态文案 |
+| 游戏导入 | BLOCKED | NSOpenPanel 位于 CGWindow layer 8，GUI 工具只能截取 layer 0 主窗口，无法看到/点击文件选择器；后台键盘投递未确认生效。未用模拟数据冒充 GUI 导入 |
+| 游戏识别 | PASS（非 GUI 导入） | 用真实上游 gallery 目录预置一条 `startup.tjs` 记录后，GUI 详情显示路径与“识别入口 startup.tjs” |
+| 游戏详情 | PASS | 点击 gallery 后显示标题、绝对路径、入口类型、导入时间、上次游玩，以及“启动游戏/移除”按钮 |
+| 运行时启动 | PASS | GUI 点击“启动游戏”后产生子进程 `krkrz <gallery 绝对路径>`；运行时窗口标题“krkrz core demo gallery”；`library.json` 的 `lastPlayedAt` 更新 |
+| 日志显示 | PASS | GUI 点击“打开最近日志”打开控制台并显示对应 `gallery-2026-12-07T16-44-04Z.log`；日志含真实运行时 stdout/stderr（startup.tjs 读取、23 scenes、ANGLE/GLES 初始化），终止后追加清理信息且文件保留 |
+| 结束进程 | PASS | GUI 点击“终止进程”后 `krkrz` 进程消失；“终止进程”按钮禁用。UI 显示“正常退出（代码 0）”——这是 krkrz 收到 SIGTERM 后自行清理并以 0 退出，Process 观察到的退出原因，不代表游戏内部逻辑的优雅退出 |
+| 状态恢复 | PASS | 终止后“启动游戏”重新可用，状态变为“未运行”；第二次启动产生新 PID 74056 与新日志文件，再次终止后进程消失 |
+| 数据持久化 | PASS | 关闭并重开应用后，游戏列表仍有 gallery，详情路径/入口/导入时间/上次游玩 0:53 均保留；运行时页仍显示内置 krkrz.app 路径，状态“未运行” |
+
+补充观察：验收期间用户似乎在手动操作同一应用，先后导入并启动了 `Documents/galgame`
+下的商业游戏，出现 `win32dialog.dll` 插件异常弹窗。这些记录已从 `library.json` 清除，
+且未用于本轮任何通过判定；相关日志仅作为诊断，不作为兼容性证据。
+“设置”页显示硬编码应用版本 `0.1.0-dev`，而 Info.plist 为 `0.1.0-alpha.1`，属轻微不一致，未在本轮改动。
+
+### 11.3 分层兼容性状态
+
+| 层级 | 结果 | 说明 |
+|---|---|---|
+| XP3 文件/目录结构识别 | PASS（有限） | GUI 详情识别 `startup.tjs` 布局；`data.xp3>` 布局此前由独立测试验证 |
+| 运行时进程启动 | PASS | 独立进程、参数、工作目录、日志均由 GUI 启动实测 |
+| XP3 资源读取 | NOT TESTED | 本轮使用 gallery `startup.tjs` demo，未读取商业 XP3 资源 |
+| TJS/KAG 脚本执行 | PASS（仅 demo） | 日志显示读取 `startup.tjs`、23 个 demo 场景执行 |
+| 图像渲染 | PASS（仅 demo） | gallery demo 窗口实际显示（标题“krkrz core demo gallery”） |
+| 音频播放 | NOT TESTED | 未验证 |
+| 视频播放 | NOT TESTED | 未验证，Wamsoft 派生版相关路径已移除/替换 |
+| 输入交互 | NOT TESTED | 未对 demo 做键鼠交互验证 |
+| 完整游戏流程 | NOT TESTED | 未运行任何完整商业游戏 |
+
+### 11.4 CI 实际状态
+
+| Workflow | 状态 | Run ID / 证据 |
+|---|---|---|
+| macOS CI | NOT TESTED | 当前代码未触发（未改 `Package.swift`/`Sources/**`/`macos.yml`）；最近可见 run `47842073666` 为 checkout 步骤失败 |
+| Upstream KiriKiri Runtime Probe | FAIL | `47865339209`：completed/failure，失败步骤 6 “Configure native Apple Silicon runtime”，commit `1e819e7` |
+| Package and Release | SKIPPED（正确门控） | `47870667169`：因 probe 失败而 skipped；未创建 Release、未上传二进制，发布开关仍关闭 |
+
+### 11.5 本轮修复与 Git
+
+本轮未发现需要修改源码/workflow 的确定性缺陷，未做代码修复；仅更新本报告。
+提交与推送状态见最终回复；`dist/` 仍被 `.gitignore` 排除，未提交任何二进制或临时日志。

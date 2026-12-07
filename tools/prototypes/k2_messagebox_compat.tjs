@@ -1,0 +1,121 @@
+//=============================================================
+// k2_messagebox_compat.tjs
+//
+// WIN32Dialog.messageBox 的**最小语义原型**（不接进运行时，仅作可行性验证）。
+//
+// 它不是完整的 WIN32Dialog 兼容：
+//   未实现 —— 对话框模板(loadResource/makeTemplate)、控件树(getItem 系)、
+//             属性页(openPropertySheet)、进度框(openProgress)、
+//             modeless、chooseColor、以及 Win32 的窗口/消息语义。
+//   因此任何依赖 WIN32DialogEX 继承链的层（如 k2compat 的 Debug.console /
+//   Pad）都**不能**靠本原型工作。
+//
+// 语义来源（win32dialog 的真实实现）：
+//   messageBox 是对 ::MessageBoxW 的包装，返回被按下的按钮 ID：
+//     IDOK=1 IDCANCEL=2 IDABORT=3 IDRETRY=4 IDIGNORE=5 IDYES=6 IDNO=7
+//     IDCLOSE=8 IDHELP=9 IDTRYAGAIN=10 IDCONTINUE=11
+//   按钮集合由 type 的低 4 位决定；MB_DEFBUTTONn 决定默认按钮；
+//   MB_OWNER_CENTER(0x40000000) 只影响定位，不影响返回值。
+//
+// 实现方式：
+//   System.choice(caption, text, choices, defaultIndex) -> 选中索引
+//   再把索引映射回 Win32 按钮 ID。
+//
+// 已知语义差异：
+//   - 图标（MB_ICON*）不呈现，仅被忽略；
+//   - MB_OWNER_CENTER 的「相对 owner 窗口居中」不实现；
+//   - 按钮文字采用英文短标签，不随系统语言；
+//   - 非模态 / 系统级模态的区别不体现（choice 为普通模态）。
+//=============================================================
+
+class K2Win32MessageBox {
+}
+
+// --- 按钮集合 (type 低 4 位) ---
+K2Win32MessageBox.MB_OK                = 0x00000000;
+K2Win32MessageBox.MB_OKCANCEL          = 0x00000001;
+K2Win32MessageBox.MB_ABORTRETRYIGNORE  = 0x00000002;
+K2Win32MessageBox.MB_YESNOCANCEL       = 0x00000003;
+K2Win32MessageBox.MB_YESNO             = 0x00000004;
+K2Win32MessageBox.MB_RETRYCANCEL       = 0x00000005;
+K2Win32MessageBox.MB_CANCELTRYCONTINUE = 0x00000006;
+
+// --- 图标 / 默认按钮 / 模态 (仅保留常量，表现层忽略) ---
+K2Win32MessageBox.MB_ICONHAND        = 0x00000010;
+K2Win32MessageBox.MB_ICONQUESTION    = 0x00000020;
+K2Win32MessageBox.MB_ICONEXCLAMATION = 0x00000030;
+K2Win32MessageBox.MB_ICONASTERISK    = 0x00000040;
+K2Win32MessageBox.MB_DEFBUTTON1      = 0x00000000;
+K2Win32MessageBox.MB_DEFBUTTON2      = 0x00000100;
+K2Win32MessageBox.MB_DEFBUTTON3      = 0x00000200;
+K2Win32MessageBox.MB_DEFBUTTON4      = 0x00000300;
+K2Win32MessageBox.MB_OWNER_CENTER    = 0x40000000;
+
+// --- 返回值 ---
+K2Win32MessageBox.IDOK       = 1;
+K2Win32MessageBox.IDCANCEL   = 2;
+K2Win32MessageBox.IDABORT    = 3;
+K2Win32MessageBox.IDRETRY    = 4;
+K2Win32MessageBox.IDIGNORE   = 5;
+K2Win32MessageBox.IDYES      = 6;
+K2Win32MessageBox.IDNO       = 7;
+K2Win32MessageBox.IDCLOSE    = 8;
+K2Win32MessageBox.IDHELP     = 9;
+K2Win32MessageBox.IDTRYAGAIN = 10;
+K2Win32MessageBox.IDCONTINUE = 11;
+
+// 按钮集合 -> [标签, 返回ID] 列表
+K2Win32MessageBox._plan = function(type) {
+	switch (type & 0x0F) {
+	case 0x01: return [ ["OK", 1], ["Cancel", 2] ];
+	case 0x02: return [ ["Abort", 3], ["Retry", 4], ["Ignore", 5] ];
+	case 0x03: return [ ["Yes", 6], ["No", 7], ["Cancel", 2] ];
+	case 0x04: return [ ["Yes", 6], ["No", 7] ];
+	case 0x05: return [ ["Retry", 4], ["Cancel", 2] ];
+	case 0x06: return [ ["Cancel", 2], ["Try Again", 10], ["Continue", 11] ];
+	default:   return [ ["OK", 1] ];
+	}
+};
+
+// 默认按钮索引（越界回落到 0）
+K2Win32MessageBox._defaultIndex = function(type, count) {
+	var d = 0;
+	switch (type & 0x0300) {
+	case 0x0100: d = 1; break;
+	case 0x0200: d = 2; break;
+	case 0x0300: d = 3; break;
+	default:     d = 0; break;
+	}
+	if (d >= count) d = 0;
+	return d;
+};
+
+// messageBox(window, text, caption, type) -> 按钮 ID
+//   window 仅为签名兼容保留；本实现不做 owner 居中。
+K2Win32MessageBox.messageBox = function(window, text, caption, type) {
+	if (type === void) type = 0;
+	var t = (int)type;
+
+	var plan = K2Win32MessageBox._plan(t);
+	var labels = [];
+	var i;
+	for (i = 0; i < plan.count; i++) labels.add(plan[i][0]);
+
+	var def = K2Win32MessageBox._defaultIndex(t, plan.count);
+
+	var cap = (caption === void) ? "" : (string)caption;
+	var body = (text === void) ? "" : (string)text;
+
+	var idx = def;
+	try {
+		idx = System.choice(cap, body, labels, def);
+	} catch(e) {
+		// UI が使えない等で選択できない場合は既定ボタンへ倒す。
+		// (Windows で Esc を押したときに近い結果。ただし同一ではない)
+		Debug.notice("K2Win32MessageBox: choice failed, falling back to default: " + e.message);
+		idx = def;
+	}
+
+	if (idx < 0 || idx >= plan.count) idx = def;
+	return plan[idx][1];
+};

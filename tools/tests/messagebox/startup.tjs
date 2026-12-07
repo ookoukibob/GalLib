@@ -1,0 +1,24 @@
+// messageBox 兼容原型的端到端回归（通过 -replfile 模态通道自动应答）
+// 每个用例对应队列中的一个回答，顺序必须与 run_messagebox_probe.sh 一致。
+
+Scripts.execStorage("k2_messagebox_compat.tjs");
+
+function check(label, got, expect) {
+	Debug.message("P14 | " + label + " | got=" + (string)got + " expect=" + (string)expect +
+		" | " + ((got == expect) ? "PASS" : "FAIL"));
+}
+
+var MB = K2Win32MessageBox;
+
+// answers: 0 | 1 | Yes | 1 | (empty) | 0 | 1 | 9
+check("MB_OK answer=0",                MB.messageBox(null, "text", "cap", MB.MB_OK), MB.IDOK);
+check("MB_YESNO answer=1",             MB.messageBox(null, "text", "cap", MB.MB_YESNO), MB.IDNO);
+check("MB_YESNO answer=Yes",           MB.messageBox(null, "text", "cap", MB.MB_YESNO), MB.IDYES);
+check("MB_OKCANCEL answer=1",          MB.messageBox(null, "text", "cap", MB.MB_OKCANCEL), MB.IDCANCEL);
+check("MB_YESNO|DEFBUTTON2 answer=''", MB.messageBox(null, "text", "cap", MB.MB_YESNO | MB.MB_DEFBUTTON2), MB.IDNO);
+check("MB_RETRYCANCEL answer=0",       MB.messageBox(null, "text", "cap", MB.MB_RETRYCANCEL), MB.IDRETRY);
+check("owner-center+icon ignored",     MB.messageBox(null, "text", "cap", MB.MB_YESNO | MB.MB_OWNER_CENTER | MB.MB_ICONQUESTION), MB.IDNO);
+check("out-of-range answer=9",         MB.messageBox(null, "text", "cap", MB.MB_YESNO), MB.IDYES);
+
+Debug.message("P14 end");
+System.exit();

@@ -241,7 +241,7 @@ private struct RuntimeSettingsView: View {
                     }
                 }
 
-                Text("选择上游构建的 krkrz.app，或其中 Contents/MacOS/krkrz 可执行文件。")
+                Text("选择 Wamsoft KiriKiri Z 构建的 krkrz.app，或其中 Contents/MacOS/krkrz 可执行文件。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

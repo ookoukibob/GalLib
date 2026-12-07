@@ -120,3 +120,81 @@ One important CMake detail: LIB is built from the engine's core / OpenGL / GENER
 - Wamsoft engine build README: https://github.com/wamsoft/krkrz/blob/master/README.md
 - Kirikiri SDL2 repository: https://github.com/krkrsdl2/krkrsdl2
 - Kirikiri SDL2 project documentation: https://krkrsdl2.github.io/krkrsdl2/en/
+
+
+## Source-level integration decision (2026-12-07)
+
+### Reproducible source pin
+
+The public release snapshot selected for the first build probe is:
+
+- Umbrella `wamsoft/krkrz_dev` master: `00f31de4043b2e6a9ae91c38d5d5a3bf172c1362` (2026-11-20).
+- Its `src/core` gitlink: `2f2420c28791c911e53034728ccca462c8e12735` (2026-11-20).
+- The umbrella master tree records the core gitlink above and its submodule URLs. This is the exact public snapshot the CI probe pins.
+
+The newer public `develop` umbrella head was `8aa01327c2186a71ef69e0d5cd22775e39af8dd1` (2026-12-05), but its `src/core` gitlink was `c747f0908152afc2a4a1851f813a9da930904ba2`. A lookup of that commit in the public `wamsoft/krkrz` repository returned 404 during this audit. It may be an unpublished or otherwise inaccessible submodule commit; do not use that develop snapshot for reproducible public builds until the gitlink resolves.
+
+### LIB target: what it actually provides
+
+The inspected core CMakeLists creates `libkrkrz` as a STATIC target from:
+
+- `KRKRZ_SRC`
+- `KRKRZ_SRC_OPENGL`
+- `KRKRZ_SRC_GENERIC`
+- `KRKRZ_SRC_PLATFORM`
+- `KRKRZ_SRC_ADD`
+
+It exports a set of public C++ headers and include directories. However, the target is not a complete desktop host:
+
+- The LIB variant excludes the SDL3 executable branch.
+- The source set does not include `sdl3/environ/main.cpp`, `SDL3Application`, or `SDL3WindowForm`.
+- The generic `tTVPApplication` is abstract. It requires host implementations for paths, window creation, draw-device selection, dialogs, event transport, process termination, dynamic library loading, and other platform services.
+- The generic `TTVPWindowForm` is also an abstract host window interface.
+- `OGLApplication` only supplies an OGL draw device; it does not provide a complete macOS window / event-loop host.
+- No stable C ABI or documented end-to-end host lifecycle was found in the inspected public headers.
+
+Therefore, "static library exists" does **not** mean GalLib can simply link it and display the game in an NSView. A native embedding host would be a substantial port and would likely need to track internal C++ interfaces.
+
+### SDL3 desktop runtime: existing host layer
+
+The SDL3 source set includes:
+
+- `sdl3/environ/main.cpp`: SDL callback entry point and runtime initialization.
+- `sdl3/environ/stdapp.cpp`: desktop `SDL3Application` implementation and path resolution.
+- `sdl3/environ/app.h` / `form.cpp`: SDL application and native window implementation.
+- `sdl3/environ/macwindow.mm`: macOS window support.
+- CMake builds the Apple target as a `MACOSX_BUNDLE`.
+
+This is the already-implemented native macOS host layer. GalLib should not recreate it. The client should launch the runtime as a separate process and let SDL own its game window, input, audio, and event loop.
+
+### Project-path handling
+
+The inspected desktop `InitPath()` implementation accepts a project path as the first non-option argument when filename-argument mode is not enabled. Its automatic discovery checks `data.xp3`, an XP3 embedded in the executable, and `data/startup.tjs`. GalLib's current importer uses the corresponding common layouts and passes a project path to the runtime. The exact `data.xp3>` argument handling still needs an end-to-end launch test on macOS.
+
+### Known compatibility deltas in the Wamsoft fork
+
+The fork's own change log documents changes/removals relative to Kirikiri Z / Kirikiri 2, including:
+
+- DirectSound replaced by miniaudio.
+- DirectShow / EVR movie paths replaced by a different decoder path.
+- The old `krmovie` plugin boundary removed in favor of code built into the executable.
+- Flash / SWF support removed.
+- JPEG XR loader removed.
+- Several legacy Windows APIs and compatibility shims removed or replaced.
+- Some legacy TJS APIs are removed from core and expected to be supplied by compatibility scripts or plugins.
+
+These are concrete reasons not to claim broad compatibility with arbitrary Windows commercial titles. Compatibility needs per-game evidence.
+
+### Decision
+
+**Use the SDL3 macOS app bundle as an external runtime process.** Do not embed the LIB target in the first product iteration. Reconsider embedding only if the engine maintainers expose a documented host API or GalLib is prepared to own a substantial platform adapter.
+
+The client implementation now provides:
+
+- persistent game-library records;
+- import for `data.xp3`, `data/startup.tjs`, and root `startup.tjs`;
+- runtime app-bundle / executable selection;
+- process launch and graceful terminate;
+- stdout/stderr log capture per game.
+
+The runtime itself is not yet bundled. The new macOS ARM64 workflow builds a pinned upstream bundle and uploads it as an artifact; a successful workflow run and a real game test are still required.

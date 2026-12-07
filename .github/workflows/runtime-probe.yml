@@ -19,6 +19,13 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 180
     steps:
+      # この workflow は upstream を $RUNNER_TEMP に clone するが、 パッチと
+      # マニフェスト情報は自リポジトリ側にあるため、 先に checkout しておく。
+      - name: Check out GalLib
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - name: Record host toolchain
         run: |
           uname -a
@@ -43,13 +50,20 @@ jobs:
 
       - name: Apply GalLib runtime compatibility patches
         run: |
-          set -euo pipefail
+          set -uo pipefail
           PATCH_DIR="$GITHUB_WORKSPACE/patches/runtime"
           CORE="$RUNNER_TEMP/krkrz_dev/src/core"
-          if [ ! -d "$PATCH_DIR" ]; then
-            echo "::error::Patch directory missing: $PATCH_DIR"
+          echo "workspace=$GITHUB_WORKSPACE"
+          echo "patch_dir=$PATCH_DIR"
+          echo "core_dir=$CORE"
+          ls -la "$PATCH_DIR" || true
+          ls -la "$CORE" | head -20 || true
+          if [ ! -d "$CORE" ]; then
+            echo "::error::Core submodule directory missing: $CORE"
             exit 1
           fi
+          echo "core_head=$(git -C "$CORE" rev-parse HEAD)"
+          git -C "$CORE" status --short | head -20 || true
           shopt -s nullglob
           patches=("$PATCH_DIR"/*.patch)
           if [ ${#patches[@]} -eq 0 ]; then
@@ -57,13 +71,15 @@ jobs:
             exit 1
           fi
           for p in "${patches[@]}"; do
-            echo "applying $(basename "$p")"
-            if ! git -C "$CORE" apply --check "$p"; then
-              echo "::error::Patch does not apply to core: $(basename "$p")"
+            name="$(basename "$p")"
+            echo "--- applying $name"
+            if ! ( cd "$CORE" && git apply -v "$p" ); then
+              echo "::error::Failed to apply $name to core (see git apply output above)"
+              ( cd "$CORE" && git apply --check -v "$p" ) 2>&1 | tail -30 || true
               exit 1
             fi
-            git -C "$CORE" apply "$p"
           done
+          echo "--- applied patches ---"
           git -C "$CORE" --no-pager diff --stat
 
       - name: Checkout pinned SDL3 dependency
@@ -163,7 +179,7 @@ jobs:
           otool -l "$EXECUTABLE" | grep -A2 LC_RPATH
           test -d "$APP/Contents/Frameworks"
           mkdir -p "$APP/Contents/Resources"
-          CORE_PATCHES="$(cd "$GITHUB_WORKSPACE/patches/runtime" && ls *.patch | tr '\n' ' ')"
+          CORE_PATCHES="$( ( cd "$GITHUB_WORKSPACE/patches/runtime" 2>/dev/null && ls *.patch | tr '\n' ' ' ) || true )"
           cat > "$APP/Contents/Resources/GalLib-build-manifest.txt" <<EOF
           umbrella=$UPSTREAM_COMMIT
           core=$CORE_COMMIT

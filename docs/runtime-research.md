@@ -130,6 +130,8 @@ The public release snapshot selected for the first build probe is:
 
 - Umbrella `wamsoft/krkrz_dev` master: `00f31de4043b2e6a9ae91c38d5d5a3bf172c1362` (2026-11-20).
 - Its `src/core` gitlink: `2f2420c28791c911e53034728ccca462c8e12735` (2026-11-20).
+- SDL3 dependency pinned by the GalLib build probe: `e133ee280ee60b413ee4dd14c18a2e50f9fdd289` (2026-12-07).
+- vcpkg builtin baseline pinned by the GalLib build probe: `ceaa2404d370c7a40fcfb11d747a71c9fd1df044`.
 - The umbrella master tree records the core gitlink above and its submodule URLs. This is the exact public snapshot the CI probe pins.
 
 The newer public `develop` umbrella head was `8aa01327c2186a71ef69e0d5cd22775e39af8dd1` (2026-12-05), but its `src/core` gitlink was `c747f0908152afc2a4a1851f813a9da930904ba2`. A lookup of that commit in the public `wamsoft/krkrz` repository returned 404 during this audit. It may be an unpublished or otherwise inaccessible submodule commit; do not use that develop snapshot for reproducible public builds until the gitlink resolves.
@@ -198,4 +200,4 @@ The client implementation now provides:
 - process launch and graceful terminate;
 - stdout/stderr log capture per game.
 
-The runtime itself is not yet bundled. The new macOS ARM64 workflow builds a pinned upstream bundle and uploads it as an artifact; a successful workflow run and a real game test are still required.
+The runtime itself is not yet bundled. The macOS ARM64 workflow builds a pinned bundle (umbrella, engine, SDL3 and vcpkg baseline) and uploads it as an artifact; a successful workflow run and a real game test are still required.

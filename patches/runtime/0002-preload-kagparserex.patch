@@ -1,0 +1,113 @@
+diff --git a/common/base/PluginIntf.h b/common/base/PluginIntf.h
+index 96c16b7..dc8fb85 100644
+--- a/common/base/PluginIntf.h
++++ b/common/base/PluginIntf.h
+@@ -43,6 +43,15 @@ extern void TVPLoadPlugin(const ttstr & name);
+ extern bool TVPUnloadPlugin(const ttstr & name);
+ extern bool TVPCanLoadPlugin(const ttstr & name);
+ //---------------------------------------------------------------------------
++// 起動時の互換プラグイン先読み。
++//   SDL / コンソール変体では、 ゲーム同梱の k2compat が "KAGParser.dll" を
++//   要求して失敗する (当該 DLL は WIN 変体のみ)。 KAGParserEx は同じ
++//   KAGParser クラスを登録するため、 startup.tjs より前に link しておくと
++//   k2compat の typeof 検査が短絡し、 不要なロード失敗が発生しなくなる。
++//   Windows 変体では従来挙動を変えない (no-op)。
++//---------------------------------------------------------------------------
++extern void TVPPreloadCompatPlugins();
++//---------------------------------------------------------------------------
+ 
+ 
+ #endif
+diff --git a/common/base/ScriptMgnIntf.cpp b/common/base/ScriptMgnIntf.cpp
+index 4c29a55..f539b30 100644
+--- a/common/base/ScriptMgnIntf.cpp
++++ b/common/base/ScriptMgnIntf.cpp
+@@ -728,6 +728,12 @@ void TVPExecuteStartupScript()
+ 	{
+ 		try
+ 		{
++			// 非 Windows 変体: ゲーム同梱 k2compat が要求する Windows 専用
++			// プラグインのうち、 代替が存在するものを先に link しておく
++			// (KAGParser.dll → KAGParserEx)。 WIN 変体では no-op。
++#ifndef __WINVER__
++			TVPPreloadCompatPlugins();
++#endif
+ 			TVPAddLog( TVPInfoLoadingStartupScript + TVPStartupScriptName );
+ 			TVPExecuteStorage(TVPStartupScriptName);
+ 			TVPAddLog( (const tjs_char*)TVPInfoStartupScriptEnded );
+diff --git a/generic/base/PluginImpl.cpp b/generic/base/PluginImpl.cpp
+index 6456a5f..a78562a 100644
+--- a/generic/base/PluginImpl.cpp
++++ b/generic/base/PluginImpl.cpp
+@@ -492,6 +492,52 @@ void TVPLoadPlugin(const ttstr & name)
+ 	TVPPluginVector.Vector.push_back(p);
+ }
+ //---------------------------------------------------------------------------
++// 起動時の互換プラグイン先読み (非 Windows 変体のみ)
++//
++//   ゲーム同梱の k2compat は "KAGParser.dll" を要求するが、 これは WIN 変体
++//   専用で SDL / コンソール変体には存在しない。 KAGParserEx は同じ
++//   "KAGParser" クラスを登録するので、 startup.tjs より前に link しておけば
++//   k2compat の `typeof global.KAGParser == "undefined"` 検査が偽になり、
++//   不要なロード失敗 (= 未処理例外 → プロセス終了) を避けられる。
++//
++//   先読みに失敗しても致命的扱いにはしない: ゲーム側が自前で link する
++//   経路を潰さないため、 ログに残して続行する。
++//   -kagparserex=no / off / false / 0 で無効化できる (切り分け用)。
++//---------------------------------------------------------------------------
++static bool TVPIsCompatPreloadDisabled()
++{
++	tTJSVariant val;
++	if(!TVPGetCommandLine(TJS_W("-kagparserex"), &val)) return false;
++	ttstr s(val);
++	return s == TJS_W("no") || s == TJS_W("off") ||
++		s == TJS_W("false") || s == TJS_W("0");
++}
++//---------------------------------------------------------------------------
++void TVPPreloadCompatPlugins()
++{
++	if(TVPIsCompatPreloadDisabled())
++	{
++		TVPAddImportantLog(ttstr(TJS_W("compat preload: disabled by -kagparserex")));
++		return;
++	}
++
++	// 既に link 済みの場合は TVPLoadPlugin 側の重複チェックで no-op になる。
++	try
++	{
++		TVPLoadPlugin(ttstr(TJS_W("KAGParserEx.dll")));
++		TVPAddLog(ttstr(TJS_W("compat preload: KAGParserEx linked (KAGParser available)")));
++	}
++	catch(eTJS & e)
++	{
++		TVPAddImportantLog(ttstr(TJS_W("compat preload: KAGParserEx not loaded: ")) +
++			e.GetMessage());
++	}
++	catch(...)
++	{
++		TVPAddImportantLog(ttstr(TJS_W("compat preload: KAGParserEx not loaded (unknown error)")));
++	}
++}
++//---------------------------------------------------------------------------
+ bool TVPUnloadPlugin(const ttstr & name)
+ {
+ 	// 詰め合わせプラグインが提供しているものは常に「あり」扱い
+diff --git a/win32/base/PluginImpl.cpp b/win32/base/PluginImpl.cpp
+index 85c997a..7e8baad 100644
+--- a/win32/base/PluginImpl.cpp
++++ b/win32/base/PluginImpl.cpp
+@@ -610,6 +610,14 @@ void TVPLoadPlugin(const ttstr & name)
+ 	TVPPluginVector.Vector.push_back(p);
+ }
+ //---------------------------------------------------------------------------
++// 起動時の互換プラグイン先読み (共通インタフェース)。
++//   WIN 変体では KAGParser.dll / KAGParserEx.dll が通常どおりロードできるため
++//   先読みは不要。 従来挙動を変えないよう明示的に no-op とする。
++//---------------------------------------------------------------------------
++void TVPPreloadCompatPlugins()
++{
++}
++//---------------------------------------------------------------------------
+ bool TVPUnloadPlugin(const ttstr & name)
+ {
+ 	// 詰め合わせプラグインが提供しているものは常に「あり」扱い

@@ -109,11 +109,12 @@ jobs:
           clang=$(clang --version | head -n 1)
           EOF
           cat "$APP/Contents/Resources/GalLib-build-manifest.txt"
+          ditto "$APP" "$RUNNER_TEMP/krkrz.app"
 
       - name: Upload runtime build artifact
         uses: actions/upload-artifact@v4
         with:
           name: kirikiri-krkrz-macos-arm64
-          path: ${{ runner.temp }}/krkrz_dev/build/arm64-osx/core/krkrz.app
+          path: ${{ runner.temp }}/krkrz.app
           if-no-files-found: error
           retention-days: 14

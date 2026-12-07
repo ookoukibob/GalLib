@@ -173,17 +173,18 @@ The inspected desktop `InitPath()` implementation accepts a project path as the 
 
 ### Known compatibility deltas in the Wamsoft fork
 
-The fork's own change log documents changes/removals relative to Kirikiri Z / Kirikiri 2, including:
+The umbrella repository's own [Wamsoft fork change list](https://github.com/wamsoft/krkrz_dev/blob/master/doc/topics/tjs2/wamsoft_changes.en.md) documents removals and replacements relative to upstream Kirikiri Z / Kirikiri 2:
 
-- DirectSound replaced by miniaudio.
-- DirectShow / EVR movie paths replaced by a different decoder path.
-- The old `krmovie` plugin boundary removed in favor of code built into the executable.
-- Flash / SWF support removed.
-- JPEG XR loader removed.
-- Several legacy Windows APIs and compatibility shims removed or replaced.
-- Some legacy TJS APIs are removed from core and expected to be supplied by compatibility scripts or plugins.
+- DirectSound output is replaced by miniaudio.
+- DirectShow / EVR movie playback is removed; the Windows path is unified around CPU decoding and Direct3D 11 compositing. This Windows-specific description must not be mistaken for proof of macOS movie-codec coverage.
+- The old `krmovie` plugin boundary is removed; its implementation is built directly into the executable. Games expecting the old external plugin boundary may need compatibility work.
+- Flash / SWF support is removed.
+- The JPEG XR (`.jxr`) loader is removed without replacement.
+- Direct3D 9 / DirectDraw rendering paths are removed in favor of Direct3D 11 / DXGI on Windows.
+- DirectInput is replaced by XInput for gamepads on Windows.
+- Several TJS APIs are removed from the core and supplied through compatibility scripts or plugins: for example, `KAGParser` and `Menu` become plugins, while `Console` and some dialog/input APIs are supplied by Krkr2Compat.
 
-These are concrete reasons not to claim broad compatibility with arbitrary Windows commercial titles. Compatibility needs per-game evidence.
+These are concrete reasons not to claim broad compatibility with arbitrary Windows commercial titles. Compatibility needs per-game evidence, especially for games that depend on Windows-only plugins, movie stacks, or legacy TJS APIs.
 
 ### Decision
 

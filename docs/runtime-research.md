@@ -1,0 +1,122 @@
+# Runtime Feasibility Research
+
+> Status: initial source audit; no local build or game launch has been performed.
+> Target host: macOS on Apple Silicon (arm64), initially MacBook Air M4.
+> Decision scope: select an upstream-compatible Kirikiri runtime for GalLib without committing to an integration mode prematurely.
+
+## Executive finding
+
+The strongest candidate found so far is **Wamsoft's maintained Kirikiri Z derivative** (wamsoft/krkrz_dev + its wamsoft/krkrz engine submodule), not the older canonical krkrz/krkrz repository and not the separate krkrsdl2 port.
+
+Why:
+
+- The Wamsoft engine explicitly documents three variants: SDL3 desktop runtime, Windows-native WINVER, and **LIB**, a static-library form of the GENERIC runtime intended for embedding.
+- Its CMake presets explicitly include arm64-osx and x64-osx.
+- The umbrella repository documents macOS desktop builds and integrates the engine, plugins, scripts, and standard tools through submodules.
+- This is materially closer to the requested "client + upstream kernel" architecture than writing a new interpreter or relying on Wine.
+
+This is a **candidate selection for a technical spike**, not yet a final compatibility decision. The existence of a macOS preset and LIB variant does not prove that the library exposes a stable host API suitable for SwiftUI embedding, nor that arbitrary commercial XP3 games work.
+
+## Candidate comparison
+
+| Candidate | macOS / Apple Silicon evidence | Embedding evidence | Compatibility caveat | Current assessment |
+|---|---|---|---|---|
+| krkrz/krkrz (canonical project repository) | Its README does not document a macOS build target. | No confirmed LIB target from the inspected README. | This repository is the older core project and is not the best evidenced desktop integration path. | Do not start here. |
+| wamsoft/krkrz_dev + wamsoft/krkrz | Umbrella README documents arm64-osx; engine presets include arm64-osx. | Engine README documents KRKRZ_VARIANT=LIB, a static library named libkrkrz, intended for embedding. | It is a Wamsoft-maintained derivative with feature changes from other Kirikiri Z builds. Real-game compatibility remains unverified. | **Primary candidate. Build and API spike next.** |
+| krkrsdl2/krkrsdl2 | Official project page documents macOS and macOS app bundle builds. | No embedded-library interface confirmed in the inspected docs. | Project explicitly says running unmodified commercial games is unsupported. | Useful comparison/reference, not primary runtime. |
+
+## Verified source facts
+
+### Wamsoft derivative
+
+- Umbrella repository: https://github.com/wamsoft/krkrz_dev
+- Engine source submodule: https://github.com/wamsoft/krkrz
+- Documentation: https://wamsoft.github.io/krkrz_dev/
+- The umbrella README says develop is the development branch and master is the release branch; the engine submodule reference differs by branch.
+- The engine README documents:
+  - SDL: SDL3-based GENERIC runtime, targeting Windows / Linux / macOS / Android / WebAssembly.
+  - WIN: Windows-native Win32 / D3D11 implementation.
+  - LIB: static-library form of the GENERIC runtime (libkrkrz), intended to be embedded into other applications.
+  - CMake presets x64-osx and arm64-osx.
+- The umbrella README says macOS builds use x64-osx / arm64-osx, while noting that macOS build instructions are still being organized.
+- The system architecture docs describe LIB as sharing the GENERIC runtime components with SDL, while platform/window/drawing/input/movie/audio bindings differ by build line.
+- The project has compatibility-related components such as Krkr2Compat and KAG3 scripts, but their presence does not prove compatibility with any particular game.
+
+### Separate Kirikiri SDL2 port
+
+- Repository: https://github.com/krkrsdl2/krkrsdl2
+- Project page: https://krkrsdl2.github.io/krkrsdl2/en/
+- It is a Kirikiri Z port using SDL2 and documents macOS builds.
+- Its own documentation explicitly says unmodified commercial games are not supported. Do not infer general XP3 commercial-game compatibility from the fact that it can open XP3 assets.
+
+### Licensing
+
+- The Wamsoft engine repository carries a modified BSD-style Kirikiri Z license plus third-party notices.
+- The umbrella repository states that plugins and script libraries are separately licensed submodules.
+- The runtime's bundled third-party license inventory is documented at https://wamsoft.github.io/krkrz_dev/en/guide/BundledLicenses/
+- Before shipping any GalLib bundle, generate an inventory for the exact selected engine revision and enabled plugins; do not assume the engine's top-level license covers every submodule or bundled asset.
+
+## What is not verified yet
+
+1. Whether the current Wamsoft LIB variant builds successfully on the target macOS / Xcode / Apple Clang / vcpkg toolchain.
+2. The actual public host-facing API and lifecycle contract for libkrkrz:
+   - initialization / shutdown;
+   - event-loop pumping and thread ownership;
+   - window and graphics-context ownership;
+   - input forwarding;
+   - storage / game-root configuration;
+   - error and log callbacks;
+   - whether the host can supply its own NSWindow / Metal / OpenGL context or whether the engine owns its window.
+3. Whether a SwiftUI host can integrate the LIB build cleanly through a small Objective-C++ / C ABI bridge.
+4. Whether the SDL3 executable build can be launched as an external process with robust lifecycle control on macOS.
+5. Real-world compatibility across XP3 games, especially:
+   - KiriKiri2 vs KiriKiri Z version assumptions;
+   - TJS2 / KAG script behavior;
+   - plugin ABI and Windows-only plugins;
+   - XP3 encryption / custom archive filters;
+   - fonts, codecs, movies, save paths, and input behavior.
+6. Whether a given game's own license / DRM / platform restrictions permit running it in a third-party runtime. GalLib will not bundle game data or bypass DRM.
+
+## Integration decision: keep both paths open
+
+Do not select LIB solely because it exists. The next spike should compare two concrete builds from the same pinned engine revision:
+
+### A. LIB / embedded
+
+- Build KRKRZ_VARIANT=LIB for arm64-osx.
+- Inspect exported symbols and headers to identify the supported host API.
+- Write a tiny native macOS host (Objective-C++ first, SwiftUI wrapper later).
+- Confirm who owns the window, graphics context, event loop, and main thread.
+- Only then design the GalLib Runtime Adapter around that API.
+
+### B. SDL3 / external process
+
+- Build the ordinary SDL3 arm64-osx runtime.
+- Launch it with a known test project and verify command-line arguments, working directory, environment, process termination, and logs.
+- Test whether the runtime can be configured to open a game directory / XP3 project without patching the engine.
+- This is the fallback if LIB's host API is too invasive or unstable.
+
+Prefer LIB if it provides a supported and maintainable host boundary. Prefer the separate process if LIB requires invasive engine changes or if the engine must own the SDL window/event loop. Avoid a private long-lived engine fork; any unavoidable platform patch must be isolated, documented, and kept upstreamable.
+
+## Next spike acceptance criteria
+
+- [ ] Pin exact umbrella and engine commits; record branch and submodule SHAs.
+- [ ] Initialize all submodules recursively.
+- [ ] Configure and build arm64-osx SDL3 variant on Apple Silicon.
+- [ ] Configure and build arm64-osx LIB variant.
+- [ ] Record compiler, CMake, Ninja, vcpkg, SDL3, and dependency versions.
+- [ ] Identify the LIB host API from headers / exported symbols and document lifecycle + threading.
+- [ ] Launch the engine's own demo under macOS.
+- [ ] Launch at least one legally obtained, unmodified XP3 game; record exact game/version and observed behavior.
+- [ ] Separate failures caused by runtime support, missing plugins, encryption, codecs, or game-specific assumptions.
+- [ ] Decide the integration mode only after the above evidence exists.
+
+## References
+
+- Canonical Kirikiri Z repository: https://github.com/krkrz/krkrz
+- Wamsoft integrated development repository: https://github.com/wamsoft/krkrz_dev
+- Wamsoft engine repository: https://github.com/wamsoft/krkrz
+- Wamsoft system architecture: https://wamsoft.github.io/krkrz_dev/en/specification/system/
+- Wamsoft engine build README: https://github.com/wamsoft/krkrz/blob/master/README.md
+- Kirikiri SDL2 repository: https://github.com/krkrsdl2/krkrsdl2
+- Kirikiri SDL2 project documentation: https://krkrsdl2.github.io/krkrsdl2/en/

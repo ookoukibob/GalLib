@@ -134,7 +134,9 @@ dist/GalLib.app/Contents/
 - `dist/GalLib.app`
 - `dist/GalLib-macos-arm64.zip`（约 22 MB）
 - `dist/SHA256SUMS.txt` 与 `dist/GalLib-macos-arm64.zip.sha256`
-- ZIP SHA256：`c4c32d14d5ffc31aea1367ee6eb1fcce4fccfdbc8755dc3a9d536420b1b0fd07`
+- ZIP SHA256：初始打包为 `c4c32d14d5ffc31aea1367ee6eb1fcce4fccfdbc8755dc3a9d536420b1b0fd07`；
+  移除主程序工具链绝对 RPATH 后重新打包，最终值为
+  `a234558113e668732458638ab9c55181714727ee67e37127687a28bd0fa338eb`（与 `dist/SHA256SUMS.txt` 一致）。
 
 签名边界：仅 **ad-hoc 签名**，未使用 Developer ID，未进行 Apple notarization，
 不具备正常 Gatekeeper 分发条件；首次运行可能需要手动放行。
@@ -269,14 +271,22 @@ dist/GalLib.app/Contents/
 | Swift 工具链问题 | PASS（已定位并本地适配；未改项目）|
 | App Bundle 验证 | PASS |
 | ZIP / SHA256 | PASS |
-| Swift CI | 见第 10.4 节 |
-| Runtime Probe CI | 见第 10.4 节 |
-| Package Workflow | PASS（静态检查；发布已 opt-in）|
-| Commit | 见第 10.4 节 |
-| Push | 见第 10.4 节 |
+| Swift CI | NOT TESTED（本次提交未触碰其路径过滤项；上次可见 run 在 checkout 失败）|
+| Runtime Probe CI | BLOCKED（run 47865339209 已触发但仍 queued，无 runner 接单）|
+| Package Workflow | PASS（静态检查；发布已 opt-in，probe 未成功故未触发）|
+| Commit | PASS（`1e819e7`，另有 docs-only 修正提交）|
+| Push | PASS（main 已同步）|
 
 ### 10.4 提交与 CI
 
-本次收尾的源码、workflow 与文档变更已提交到 `main` 并推送；提交 hash 与 GitHub Actions
-实际运行结果以仓库提交历史与 Actions 页面为准。发布步骤默认关闭，需显式设置仓库变量
-`GALLIB_ALLOW_RELEASE=true` 才会上传 prerelease。
+- 主变更 commit：`1e819e7496fe52a096b9484a4018767b50870d8b54433c8bdf325ff4e49c3c49`
+  （`Fix runtime probe paths and harden packaging workflow`），已推送到 `main`。
+- Runtime Probe：推送后触发 run
+  https://github.com/ookoukibob/GalLib/actions/runs/47865339209 ，
+  状态为 `queued`、尚无 runner 开始执行；因此**不能据此声称 CI 构建通过**。
+- Package and Release：未触发；仓库当前无 Release。发布步骤已改为显式 opt-in，
+  需设置仓库变量 `GALLIB_ALLOW_RELEASE=true` 才会上传 prerelease。
+- macOS CI：本次提交的改动不匹配其 `paths` 过滤（`Package.swift` / `Sources/**` /
+  `macos.yml` 均未改动），因此未触发；最近一次可见 run `47842073666` 在
+  `Run actions/checkout@v4` 步骤失败，非源码编译失败。要验证需后续修改 Swift 源文件
+  或在 workflow 中增加手工触发入口。

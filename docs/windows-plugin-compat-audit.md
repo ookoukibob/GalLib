@@ -84,13 +84,13 @@ k2compat.tjs loadPlugin <-- k2compat.tjs requireWIN32Dialog <-- k2compat_modeles
 | layerExDraw | 否 | 是（GDI+） | **不可用** | P5 `Layer.drawLine` 缺失；`Layer.fillRect/copyRect/doBoxBlur` 由核心提供（均为 `Object`） |
 | win32ole | 否 | 是 | **不可用** | P5 `WIN32OLE` 缺失 |
 | process | 否 | 是 | **不可用** | P5 `Process` 缺失 |
-| shellExecute | 否 | 是（Win32 版实现） | **能力在、TJS 未暴露** | `sdl3/environ/app.cpp:1024` `SDL3Application::ShellExecute`（`SDL_OpenURL`）；`generic/base/SystemImpl.cpp` 无 `shellExecute` 方法 → P5 缺失 |
+| shellExecute | 否 | 是（Win32 版实现） | **已暴露为 TJS（P0-A）** | `sdl3/environ/app.cpp:1024` `SDL3Application::ShellExecute`（`SDL_OpenURL`）；原 `generic/base/SystemImpl.cpp` 无该方法，现由 `patches/runtime/0001` 注册，见 §10.1 |
 | systemEx | 否 | 是（注册表/DLL 目录/DPI） | **不可用**（部分可由核心替代） | P5 `System.getMemoryInfo` 缺失；`System.inform` 为 `Object` |
 | gamepad | 否 | 是 | **受限可用** | 核心 `common/environ/PadManager.cpp`；但 TJS `Pad` 需 k2compat，而 `Pad → padcommon → modeless → requireWIN32Dialog` → P8 抛 win32dialog |
 | httprequest | 否 | 是 | **不可用** | P5 `HTTPRequest` 缺失 |
 | menu | 否 | 是 | **不可用** | P5 `MenuItem` 缺失；P2 `插件加载失败：menu.dll` |
 | windowExProgress | 否 | 是 | **不可用** | 同上 WIN 块 |
-| KAGParser | 未单独构建；`KAGParserEx` 已构建且注册 `KAGParser` 类 | 否（Ex 跨平台） | **可用但需预链接** | `src/plugins/KAGParserEx/KAGParser.cpp:2551` `TJSCreateNativeClassForPlugin(TJS_W("KAGParser"), …)`；P2 k2compat 只找 `KAGParser.dll` → 失败 |
+| KAGParser | 未单独构建；`KAGParserEx` 已构建且注册 `KAGParser` 类 | 否（Ex 跨平台） | **已预链接（P0-B）** | `src/plugins/KAGParserEx/KAGParser.cpp:2551` `TJSCreateNativeClassForPlugin(TJS_W("KAGParser"), …)`；启动前预链接见 §10.2，P11/P12 验证 |
 
 补充：产物内实际存在 26 个插件 dylib（`AlphaMovie, KAGParserEx, clipfile, csvParser,
 expat, extNagano, extrans, getSample, json, krkr_richtext, krkreffekseer, krkrthreepp,
@@ -213,3 +213,153 @@ GalLib 目前能拿到每次启动的完整 stdout/stderr（`~/Library/Applicati
 
 本轮仅新增本文档，未修改运行时源码、未修改 workflow、未新增兼容层实现。
 未提交 `dist/` 产物或任何商业游戏文件。
+
+## 10. P0 实施与 ATRI 回归（2026-12-08）
+
+本轮开始把审计结论落成实现。运行时改动以补丁形式保存在
+`patches/runtime/`（基线：umbrella `00f31de`、core `2f2420c`、`KRKRZ_VARIANT=SDL`），
+并在 `2f2420c` 的干净 worktree 上验证 `git apply --check` 通过、应用后与开发树
+逐字节一致。
+
+### 10.1 P0-A：暴露 `System.shellExecute`
+
+- 修改：`generic/base/SystemImpl.cpp`（仅 SDL/generic 变体），补丁
+  `0001-expose-shell-execute.patch`。
+- 注册方式：沿用该文件既有的 `TJS_BEGIN_NATIVE_METHOD_DECL` /
+  `TJS_END_NATIVE_STATIC_METHOD_DECL_OUTER` 宏（宏自身完成注册，无需改表）。
+- 语义：`System.shellExecute(target [, param]) -> 1/0`；参数不足抛
+  `BADPARAMCOUNT`（与 win32 版一致）；`void` 与空串返回 `0`，不把空指针传下去。
+- 未新增实现：委托 `Application->ShellExecute`（`SDL3Application` 内部为
+  `SDL_OpenURL`）。Windows 版原有实现未改动。
+
+测试（P10，直接对构建产物）：
+
+| 用例 | 结果 |
+|---|---|
+| `typeof System.shellExecute` | `Object` |
+| `shellExecute(void)` | `0` |
+| `shellExecute("")` | `0` |
+| `shellExecute()`（无参） | 抛 `参数个数有误`（BADPARAMCOUNT，与 win32 一致） |
+| `shellExecute("", "param")` | `0` |
+
+真实打开 URL/文件需要外部交互，未纳入自动化：**手动测试**（避免测试去启动浏览器）。
+
+### 10.2 P0-B：预链接 `KAGParserEx`
+
+- 修改：`common/base/PluginIntf.h`（声明）、`common/base/ScriptMgnIntf.cpp`
+  （在 `TVPExecuteStartupScript()` 内、`startup.tjs` 之前调用）、
+  `generic/base/PluginImpl.cpp`（实现）、`win32/base/PluginImpl.cpp`（no-op），
+  补丁 `0002-preload-kagparserex.patch`。
+- 关键前提：`KAGParserEx` 注册的类名就是 `KAGParser`（`KAGParser.cpp:2551`），
+  因此只需让 `typeof global.KAGParser != "undefined"`，k2compat 的惰性加载即短路。
+- 开关：`-kagparserex=no` 关闭（用于对照实验）。
+- 幂等与安全：`TVPLoadPlugin` 按名去重；实测同名重复 link 安全（P9）。
+  实测无扩展名写法 `Plugins.link("KAGParserEx")` 会**直接失败**而不是二次加载，
+  所以不存在「同一类重复注册」路径。
+- Windows 影响：`win32/base/PluginImpl.cpp` 中为空实现，行为不变。
+
+测试：
+
+| 编号 | 用例 | 结果 |
+|---|---|---|
+| P9 | 首次 link / 同名重复 link / 无扩展名 link | 首次成功、重复 no-op、无扩展名失败（不二次加载） |
+| P11 | 默认启动 `typeof KAGParser` | `Object`，日志 `compat preload: KAGParserEx linked` |
+| P11 | k2compat 加载后是否还请求 `KAGParser.dll` | 不请求 |
+| P11 | `-kagparserex=no` | 精确复现修复前行为（`插件加载失败：KAGParser.dll`） |
+| P12 | 预链接后显式重复 link ×2 + `new KAGParser()` | 均成功，无重复注册错误 |
+| demotest | gallery `-demotest` | 退出码 0、473 条 `@demotest:`、无错误 |
+
+### 10.3 `WIN32Dialog.messageBox` 原型
+
+已确认的原生语义（`src/plugins/win32dialog/main.cpp:1148-1166`）：
+
+- `messageBox` 是 `::MessageBoxW(owner, text, caption, type & ~MB_OWNER_CENTER)` 的包装，
+  返回 Win32 按钮 ID（`IDOK=1 … IDCONTINUE=11`）。
+- `MB_OWNER_CENTER = 0x40000000` 只通过 `WH_CBT` 钩子调整位置，不改变返回值。
+- 调用方（`testscript.tjs:218`）用 `== .IDOK` 之类比较返回值，即**返回值语义是关键**。
+
+原型：`tools/prototypes/k2_messagebox_compat.tjs`。用
+`System.choice(caption, text, [标签...], 默认索引)` 取回索引，再映射回 Win32 ID；
+按钮集合取 `type & 0x0F`，默认按钮取 `type & 0x0300`。
+
+端到端测试（`tools/tests/run_messagebox_probe.sh`）通过 `-replfile` 模态通道自动应答，
+**不弹任何 UI、不打开浏览器**：
+
+| 用例 | 结果 |
+|---|---|
+| `MB_OK` / 应答 0 | 返回 `IDOK` |
+| `MB_YESNO` / 应答 1 | 返回 `IDNO` |
+| `MB_YESNO` / 应答 `Yes` | 返回 `IDYES` |
+| `MB_OKCANCEL` / 应答 1 | 返回 `IDCANCEL` |
+| `MB_YESNO\|MB_DEFBUTTON2` / 空应答 | 返回 `IDNO`（默认按钮生效） |
+| `MB_RETRYCANCEL` / 应答 0 | 返回 `IDRETRY` |
+| `MB_YESNO\|MB_OWNER_CENTER\|MB_ICONQUESTION` | 返回 `IDNO`（自定义/图标位被忽略） |
+| 越界应答 9 | 回落到默认按钮 `IDYES` |
+
+8/8 通过。**这不是完整 WIN32Dialog 兼容**：
+`loadResource`/`makeTemplate`/`Items.store`（DLGTEMPLATE）、`getItem*` 控件树、
+`openPropertySheet`、`openProgress`、`modeless`、`chooseColor` 均未实现。
+且 **k2compat 完全不使用 `messageBox`**（全仓 grep 无命中），所以本原型对 ATRI
+这类游戏没有帮助，只在「直接调用 messageBox」的游戏上有意义。
+
+### 10.4 诊断原型
+
+`tools/diagnose/krkr_log_diagnose.py`（只读日志，不改写原文件）：
+
+- 事件按行序保留，分为 fatal / error / warning / info。
+- 只有**最早的 fatal** 作为根因候选；其后的 error/fatal 标为 secondary。
+- 普通 warning（含 `! ` 重要日志）永不作为根因。
+- 识别 `插件加载失败：<name>`、`Cannot load plugin`、`未找到 Member`、
+  `触发脚本异常`、`script exception`、`ElementsDialog: no DrawDevice registered`。
+- 插件名归一化（`win32dialog.dll` / `libwin32dialog.dylib` → `win32dialog`）后
+  关联 §3 的能力矩阵，输出影响级别；无法判定时输出 `uncertain`。
+
+测试：`tools/tests/test_krkr_log_diagnose.py`，8 项全部通过（含「次生错误不被当根因」、
+「warning-only 日志无根因」、「非零退出但无 fatal 记为 uncertain」）。
+
+在真实日志上的表现：ATRI 日志 → 根因 `missing_plugin(win32dialog)`（high 置信），
+并把其后的 `触发脚本异常`/重复失败标为 secondary；gallery 日志 → `none`，
+不误报。
+
+### 10.5 ATRI 回归
+
+方式：直接调用构建产物（不经 GalLib），参数为 `data.xp3>`；每次独立日志；
+测试前后对游戏目录做「是否有文件在测试期间被修改」的检查，结果为 **0 个文件**，
+存档 `savedata/` mtime 保持 2024-11-15，未修改、未删除。
+
+| 运行 | 参数 | 首个失败点 | 后续行为 | 结果 |
+|---|---|---|---|---|
+| A（默认，含 P0） | — | `win32dialog.dll`（k2compat console 链） | 无 REPL 时进入「无法渲染的模态」→ 进程挂起 | FAIL（阻断） |
+| B | `-debugwin=no` | `textrender.dll`（游戏自定义 `TextRender`） | 游戏自身 catch 后 inform 并退出，rc=0 | FAIL（更深的阻断） |
+| A0（对照） | `-debugwin=no -kagparserex=no` | `未找到 Member "KAGParser"` | 同上 | 证明 P0-B 有效 |
+
+补充观察：
+
+1. **默认运行时下进程会挂起**：脚本异常 → `ElementsDialog: no DrawDevice registered`
+   → 模态无法渲染。实测 8s 后仍存活，`SIGTERM` 后仍存活，需 `SIGKILL` 才退出。
+   这直接影响 GalLib 的「终止进程」（当前只发 SIGTERM）。
+2. 游戏自带 `plugin/` 下有 24 个 **PE32 Windows DLL**（含 `win32dialog.dll`、
+   `menu.dll`、`textrender.dll`）。运行时 `pluginPath` 只指向自身 `Contents/MacOS`，
+   且加载器把 `x.dll` 映射为 `libx.dylib`，所以这些 PE 文件从未被打开 ——
+   它们「存在」但根本不可用。
+3. 在 `-debugwin=no` 下，ATRI 的失败推进到 `textrender.dll`，其调用栈为
+   `startup.tjs → Initialize.tjs → KAGLoadScript → textrender.tjs → Plugins.link`，
+   属于**游戏自带第三方插件**，不是上游 umbrella 的裁剪项。
+
+### 10.6 兼容性变化（本轮）
+
+- 从「不可用」→「可用」：`System.shellExecute`（TJS 层，SDL 变体）。
+- 消除的不必要失败：`KAGParser.dll` 请求（改由已构建的 `KAGParserEx` 提供同名类）。
+- 仍不可用：`win32dialog`、`menu`、`layerExDraw`、`win32ole`、`process`、
+  `httprequest`、`systemEx`，以及游戏自带 `textrender`。
+- 仅理论可行、未实施：`WIN32Dialog` 的模板/控件体系移植。
+
+### 10.7 下一阶段建议
+
+1. **`textrender` 是 ATRI 当前的真实阻断点**。它没有开源实现、也没有替代品，
+   需要游戏插件源码（或授权）才能评估移植；在拿到之前，不建议围绕 ATRI 继续堆
+   兼容层。
+2. **GalLib 终止逻辑**应增加宽限期后升级 `SIGKILL`，并区分「未响应」状态，
+   否则遇到 §10.5 的模态挂起会表现为「点了终止没反应」。
+3. 若要继续做 `WIN32Dialog`，先只做 `messageBox` 之外**确实被调用**的子集，
+   并以「首个失败点是否前移」作为唯一验收标准。

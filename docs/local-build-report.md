@@ -352,3 +352,23 @@ dist/GalLib.app/Contents/
 
 本轮未发现需要修改源码/workflow 的确定性缺陷，未做代码修复；仅更新本报告。
 提交与推送状态见最终回复；`dist/` 仍被 `.gitignore` 排除，未提交任何二进制或临时日志。
+
+## 12. 运行时兼容补丁（2026-12-08）
+
+本轮给 SDL 运行时打了两个最小补丁，均以 `git apply` 形式保存在
+`patches/runtime/`，基线为 umbrella `00f31de` / core `2f2420c`：
+
+1. `0001-expose-shell-execute.patch` —— 在 SDL 变体注册 `System.shellExecute`
+   （委托已有的 `Application->ShellExecute` → `SDL_OpenURL`）。
+2. `0002-preload-kagparserex.patch` —— 在 `startup.tjs` 前预链接 `KAGParserEx`，
+   使游戏同梱 k2compat 不再请求 Windows 专有的 `KAGParser.dll`；
+   可用 `-kagparserex=no` 关闭。
+
+构建与打包：`cmake --build build/arm64-osx --config Release --target krkrz` 通过，
+重新组装 `dist/GalLib.app` 并重签（仍为 ad-hoc）。注意重新链接会重新带入
+`_deps/sdl3-build/Release` 绝对 RPATH，打包前已再次规范化；产物内无开发机绝对
+RPATH，SDL3 从 bundle 内加载。
+
+功能与回归结果见 `docs/windows-plugin-compat-audit.md` 第 10 节。要点：
+`System.shellExecute` 可用、k2compat 的 `KAGParser.dll` 请求消失；ATRI 的首个
+阻断点从 `win32dialog.dll` 前移到 `textrender.dll`（游戏自带第三方插件）。

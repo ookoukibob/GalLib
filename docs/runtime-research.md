@@ -36,7 +36,7 @@ This is a **candidate selection for a technical spike**, not yet a final compati
 - The engine README documents:
   - SDL: SDL3-based GENERIC runtime, targeting Windows / Linux / macOS / Android / WebAssembly.
   - WIN: Windows-native Win32 / D3D11 implementation.
-  - LIB: static-library form of the GENERIC runtime (libkrkrz), intended to be embedded into other applications.
+  - LIB: static-library form of the GENERIC runtime (libkrkrz), intended to be embedded into other applications. The inspected CMakeLists creates it as a STATIC target with PUBLIC headers and include directories, and links core dependencies; it is marked EXCLUDE_FROM_ALL. The target definition alone does not prove an easy Swift/Objective-C host API.
   - CMake presets x64-osx and arm64-osx.
 - The umbrella README says macOS builds use x64-osx / arm64-osx, while noting that macOS build instructions are still being organized.
 - The system architecture docs describe LIB as sharing the GENERIC runtime components with SDL, while platform/window/drawing/input/movie/audio bindings differ by build line.
@@ -67,7 +67,7 @@ This is a **candidate selection for a technical spike**, not yet a final compati
    - storage / game-root configuration;
    - error and log callbacks;
    - whether the host can supply its own NSWindow / Metal / OpenGL context or whether the engine owns its window.
-3. Whether a SwiftUI host can integrate the LIB build cleanly through a small Objective-C++ / C ABI bridge.
+3. Whether a SwiftUI host can integrate the LIB build cleanly through a small Objective-C++ / C ABI bridge. The inspected CMake target is a static library assembled from the core, OpenGL, GENERIC, platform, and additional source sets; its public include directories and headers are exported, but the inspected target definition does not itself establish a documented, stable C ABI or host lifecycle contract.
 4. Whether the SDL3 executable build can be launched as an external process with robust lifecycle control on macOS.
 5. Real-world compatibility across XP3 games, especially:
    - KiriKiri2 vs KiriKiri Z version assumptions;
@@ -96,7 +96,7 @@ Do not select LIB solely because it exists. The next spike should compare two co
 - Test whether the runtime can be configured to open a game directory / XP3 project without patching the engine.
 - This is the fallback if LIB's host API is too invasive or unstable.
 
-Prefer LIB if it provides a supported and maintainable host boundary. Prefer the separate process if LIB requires invasive engine changes or if the engine must own the SDL window/event loop. Avoid a private long-lived engine fork; any unavoidable platform patch must be isolated, documented, and kept upstreamable.
+One important CMake detail: LIB is built from the engine's core / OpenGL / GENERIC / platform source sets, not the SDL executable target. It is not merely the SDL executable repackaged as a library. Its actual host contract therefore needs source-level inspection and a native host proof-of-concept before GalLib chooses it. Prefer LIB if it provides a supported and maintainable host boundary. Prefer the separate process if LIB requires invasive engine changes or if the engine must own the SDL window/event loop. Avoid a private long-lived engine fork; any unavoidable platform patch must be isolated, documented, and kept upstreamable.
 
 ## Next spike acceptance criteria
 

@@ -2,44 +2,82 @@
 
 ## Product boundary
 
-GalLib is a native macOS client. It is not a KiriKiri reimplementation and does not own a fork of the engine.
+GalLib is a native macOS client. It does not implement TJS2, KAG, XP3 parsing, rendering, audio, or game input.
 
-Responsibilities owned by GalLib:
+GalLib owns:
 
-- Library discovery and game metadata
-- Per-game launch configuration
-- Runtime installation, selection and lifecycle
-- Save discovery and backup
-- Logs, diagnostics and compatibility records
+- Local game library and launch metadata
+- Runtime selection and process lifecycle
+- Save discovery / backup (planned)
+- Logs and compatibility records
 
-Responsibilities owned by the upstream runtime:
-
-- XP3 archive handling
-- TJS / KAG execution
-- Rendering, audio, input and engine-specific behavior
+The selected KiriKiri runtime owns game execution and its own SDL window, event loop, graphics, audio, and input.
 
 ## Runtime integration decision
 
-The preferred engine source is the upstream KiriKiri project (krkrz). Before implementation, verify:
+**Selected integration: separate process, using the SDL3 desktop runtime.**
 
-1. The exact upstream repository and supported revision
-2. macOS build status on Apple Silicon
-3. Whether the upstream LIB target is maintained and usable
-4. License obligations for bundling and redistribution
-5. Compatibility against legally obtained, unmodified test games
+The current primary candidate is the Wamsoft-maintained cross-platform KiriKiri Z distribution:
 
-Do not assume that an XP3 archive being recognized means the game is runnable.
+- Umbrella repository: https://github.com/wamsoft/krkrz_dev
+- Engine submodule: https://github.com/wamsoft/krkrz
+- Pinned umbrella commit: `00f31de4043b2e6a9ae91c38d5d5a3bf172c1362`
+- Pinned engine commit: `2f2420c28791c911e53034728ccca462c8e12735`
 
-The integration mode (embedded library versus separate runtime process) remains an explicit engineering decision. Prefer the least invasive upstream-supported interface. Do not patch upstream internals merely to simplify the client.
+This is a maintained cross-platform derivative of KiriKiri Z, not the untouched canonical upstream tree. Its documentation lists changes and removals; GalLib must record the exact runtime revision and avoid claiming blanket compatibility.
 
-## Planned modules
+### Why not embed LIB now
 
-- Library: game records, folder scanning and metadata
-- Runtime: runtime discovery, installation and version selection
-- Launcher: per-game launch options and lifecycle
-- Saves: save location discovery and backup
-- Diagnostics: logs and compatibility reports
+The engine's `KRKRZ_VARIANT=LIB` is a real static-library target, but it is not a ready-made Swift embedding API:
+
+- It builds the GENERIC engine sources and omits the SDL3 application / window implementation.
+- The public `tTVPApplication` is an abstract platform boundary with required path, window, draw-device, event, and lifecycle implementations.
+- The LIB target does not provide the SDL3 event loop, `SDL3Application`, or `SDL3WindowForm`.
+- The inspected target exports C++ headers; no stable C ABI or complete host lifecycle contract was found.
+
+Embedding would therefore require GalLib to implement a substantial native host adapter (including window, rendering context, event pumping, input, audio, and lifecycle). That would couple the client to engine internals and defeat the goal of keeping the engine unmodified.
+
+### Why SDL3 as a separate process
+
+The SDL3 macOS build already supplies the desktop application layer, SDL event loop, window implementation, rendering, audio, and input. CMake builds it as a macOS app bundle. GalLib launches the bundle's executable with the selected game's project path as its first non-option argument, sets the runtime bundle's executable directory as the working directory, and records stdout/stderr to a per-game log.
+
+This preserves the intended boundary: GalLib manages games and runtime processes; KiriKiri remains the engine.
+
+## Runtime source pinning
+
+Use the public `master` release snapshot of `krkrz_dev` for reproducible builds. At the time of the source audit:
+
+- `krkrz_dev/master` was at `00f31de4043b2e6a9ae91c38d5d5a3bf172c1362`.
+- Its `src/core` gitlink was `2f2420c28791c911e53034728ccca462c8e12735`.
+- `krkrz_dev/develop` had a newer umbrella commit but pointed `src/core` at `c747f0908152afc2a4a1851f813a9da930904ba2`, which was not retrievable from the public `wamsoft/krkrz` repository during the audit. Do not pin that unresolved development snapshot for builds.
+
+The runtime build probe is in `.github/workflows/runtime-probe.yml`. It checks out the pinned umbrella and submodules, builds the ARM64 SDL3 bundle on a native Apple Silicon runner, verifies the executable architecture, and uploads the bundle as a short-lived CI artifact. A workflow definition is not itself proof of a successful build; inspect its run before treating the artifact as available.
+
+## Game import and launch
+
+The current importer recognizes these layouts:
+
+- `data.xp3` at the selected game root
+- `data/startup.tjs`
+- `startup.tjs` at the selected game root
+
+For a `data.xp3` game it uses KiriKiri's archive-root notation (`data.xp3>`). For script-folder layouts it passes the relevant project directory.
+
+This is only entry-point discovery. It does not establish that the game is compatible. Titles may depend on Windows-only plugins, custom XP3 encryption / filters, proprietary codecs, or engine behaviors removed by the cross-platform fork.
 
 ## Compatibility records
 
-Each tested game should record its engine identification, game version, runtime revision, macOS version, hardware architecture, launch result and known issues. Compatibility claims must be based on actual tests.
+Each tested game should record:
+
+- Game title and version
+- Detected project layout
+- Runtime distribution and exact engine revision
+- macOS version and CPU architecture
+- Whether the process started, reached the title screen, and completed a basic interaction test
+- Missing plugins, archive filters, codecs, rendering issues, and save-path issues
+
+Never label a game compatible based only on finding an XP3 file or successfully spawning the runtime process.
+
+## Licensing
+
+The engine repository has a modified BSD-style Kirikiri Z license and separately tracked third-party notices. The umbrella repository combines independently licensed plugins and scripts. Before distributing a bundled runtime, collect the license inventory for the exact pinned revision and enabled components. GalLib does not bundle game data or bypass DRM.

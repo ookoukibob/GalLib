@@ -266,7 +266,7 @@ private struct RuntimeSettingsView: View {
 
             Section("运行时策略") {
                 LabeledContent("集成方式", value: "独立进程")
-                LabeledContent("引擎来源", value: "上游 KiriKiri Z / SDL3")
+                LabeledContent("引擎来源", value: "Wamsoft KiriKiri Z / SDL3")
                 Text("GalLib 不重写 TJS、KAG 或 XP3。每个游戏由独立的上游运行时进程负责执行。")
                     .font(.caption)
                     .foregroundStyle(.secondary)

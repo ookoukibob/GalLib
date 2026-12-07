@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-arm64
     steps:
       - uses: actions/checkout@v4
       - name: Verify Apple Silicon runner

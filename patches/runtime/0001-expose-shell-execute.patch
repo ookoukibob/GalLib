@@ -1,0 +1,45 @@
+diff --git a/generic/base/SystemImpl.cpp b/generic/base/SystemImpl.cpp
+index 85fe02a..598092f 100644
+--- a/generic/base/SystemImpl.cpp
++++ b/generic/base/SystemImpl.cpp
+@@ -423,6 +423,40 @@ TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/inform)
+ TJS_END_NATIVE_STATIC_METHOD_DECL_OUTER(/*object to register*/cls,
+ 	/*func. name*/inform)
+ //----------------------------------------------------------------------
++// シェル実行 (URL / ファイルを OS 既定ハンドラで開く)。
++//   Windows 版と同じ呼び出し形・戻り値:
++//     System.shellExecute(target [, param]) -> 成功 1 / 失敗 0
++//   実処理は Application->ShellExecute に委譲する (SDL 版は SDL_OpenURL)。
++//   SDL_OpenURL に引数付き実行は無いため param は現状無視する (Windows 版と
++//   同じ引数を受けるが、 意味があるのは target のみ)。
++//   引数不足は Windows 版と同じく BADPARAMCOUNT。
++TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/shellExecute)
++{
++	if(numparams < 1) return TJS_E_BADPARAMCOUNT;
++
++	// void が渡された場合は「開く対象なし」として失敗を返す
++	// (下層へ nullptr を渡さない)。
++	if(param[0]->Type() == tvtVoid) {
++		if(result) *result = (tjs_int)0;
++		return TJS_S_OK;
++	}
++
++	ttstr target = *param[0];
++
++	ttstr execparam;
++	if(numparams >= 2 && param[1]->Type() != tvtVoid)
++		execparam = *param[1];
++
++	bool res = false;
++	if(Application && !target.IsEmpty())
++		res = Application->ShellExecute(target.c_str(), execparam.c_str());
++
++	if(result) *result = (tjs_int)res;
++	return TJS_S_OK;
++}
++TJS_END_NATIVE_STATIC_METHOD_DECL_OUTER(/*object to register*/cls,
++	/*func. name*/shellExecute)
++//----------------------------------------------------------------------
+ TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/confirm)
+ {
+ 	// Yes/No モーダル確認。Yes なら真、No なら偽を返す。

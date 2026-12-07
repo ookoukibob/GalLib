@@ -19,12 +19,24 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 180
     steps:
-      # この workflow は upstream を $RUNNER_TEMP に clone するが、 パッチと
-      # マニフェスト情報は自リポジトリ側にあるため、 先に checkout しておく。
-      - name: Check out GalLib
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      # この workflow は upstream を $RUNNER_TEMP に clone する。 パッチは自リポジトリ
+      # 側にあるため、 同じ流儀 (git clone) で取得する。actions/checkout は
+      # push された SHA の解決で失敗することがあったため使わない。
+      - name: Fetch GalLib patches
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          DEST="$RUNNER_TEMP/gallib"
+          rm -rf "$DEST"
+          if ! git clone --quiet --depth 1 "https://github.com/$REPO.git" "$DEST"; then
+            echo "::error::Failed to clone $REPO"
+            exit 1
+          fi
+          echo "requested_sha=$SHA"
+          echo "cloned_head=$(git -C "$DEST" rev-parse HEAD)"
+          ls -la "$DEST/patches/runtime"
 
       - name: Record host toolchain
         run: |
@@ -51,9 +63,9 @@ jobs:
       - name: Apply GalLib runtime compatibility patches
         run: |
           set -uo pipefail
-          PATCH_DIR="$GITHUB_WORKSPACE/patches/runtime"
+          PATCH_DIR="$RUNNER_TEMP/gallib/patches/runtime"
           CORE="$RUNNER_TEMP/krkrz_dev/src/core"
-          echo "workspace=$GITHUB_WORKSPACE"
+          echo "patch_source=$PATCH_DIR"
           echo "patch_dir=$PATCH_DIR"
           echo "core_dir=$CORE"
           ls -la "$PATCH_DIR" || true
@@ -179,7 +191,7 @@ jobs:
           otool -l "$EXECUTABLE" | grep -A2 LC_RPATH
           test -d "$APP/Contents/Frameworks"
           mkdir -p "$APP/Contents/Resources"
-          CORE_PATCHES="$( ( cd "$GITHUB_WORKSPACE/patches/runtime" 2>/dev/null && ls *.patch | tr '\n' ' ' ) || true )"
+          CORE_PATCHES="$( ( cd "$RUNNER_TEMP/gallib/patches/runtime" 2>/dev/null && ls *.patch | tr '\n' ' ' ) || true )"
           cat > "$APP/Contents/Resources/GalLib-build-manifest.txt" <<EOF
           umbrella=$UPSTREAM_COMMIT
           core=$CORE_COMMIT

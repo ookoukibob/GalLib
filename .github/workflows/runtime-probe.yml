@@ -52,7 +52,7 @@ jobs:
         run: |
           cmake --preset arm64-osx -DKRKRZ_BUILD_TOOLS=OFF -DKRKRZ_BUILD_TESTS=OFF
 
-      - name: Build upstream SDL3 runtime
+      - name: Build pinned KiriKiri Z SDL3 runtime
         working-directory: ${{ runner.temp }}/krkrz_dev
         run: |
           cmake --build build/arm64-osx --config Release --target krkrz --parallel 3

@@ -4,9 +4,12 @@ on:
   push:
     branches: [main]
     paths:
-      - "docs/runtime-research.md"
       - ".github/workflows/runtime-probe.yml"
   workflow_dispatch:
+
+concurrency:
+  group: kirikiri-runtime-probe
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -38,6 +41,16 @@ jobs:
           echo "core=$ACTUAL_CORE_COMMIT"
           test "$ACTUAL_CORE_COMMIT" = "$EXPECTED_CORE_COMMIT"
 
+      - name: Checkout pinned SDL3 dependency
+        env:
+          SDL3_COMMIT: e133ee280ee60b413ee4dd14c18a2e50f9fdd289
+        run: |
+          git clone https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL3"
+          git -C "$RUNNER_TEMP/SDL3" checkout "$SDL3_COMMIT"
+          ACTUAL_SDL3_COMMIT="$(git -C "$RUNNER_TEMP/SDL3" rev-parse HEAD)"
+          echo "SDL3=$ACTUAL_SDL3_COMMIT"
+          test "$ACTUAL_SDL3_COMMIT" = "$SDL3_COMMIT"
+
       - name: Bootstrap the pinned vcpkg baseline
         env:
           VCPKG_BASELINE: ceaa2404d370c7a40fcfb11d747a71c9fd1df044
@@ -50,23 +63,43 @@ jobs:
       - name: Configure native Apple Silicon runtime
         working-directory: ${{ runner.temp }}/krkrz_dev
         run: |
-          cmake --preset arm64-osx -DKRKRZ_BUILD_TOOLS=OFF -DKRKRZ_BUILD_TESTS=OFF
+          cmake --preset arm64-osx \
+            -DFETCHCONTENT_SOURCE_DIR_SDL3="$RUNNER_TEMP/SDL3" \
+            -DKRKRZ_BUILD_TOOLS=OFF \
+            -DKRKRZ_BUILD_TESTS=OFF
 
       - name: Build pinned KiriKiri Z SDL3 runtime
         working-directory: ${{ runner.temp }}/krkrz_dev
         run: |
           cmake --build build/arm64-osx --config Release --target krkrz --parallel 3
 
-      - name: Verify runtime bundle architecture and dependencies
+      - name: Verify bundle and write build manifest
         working-directory: ${{ runner.temp }}/krkrz_dev
+        env:
+          UPSTREAM_COMMIT: 00f31de4043b2e6a9ae91c38d5d5a3bf172c1362
+          CORE_COMMIT: 2f2420c28791c911e53034728ccca462c8e12735
+          SDL3_COMMIT: e133ee280ee60b413ee4dd14c18a2e50f9fdd289
+          VCPKG_BASELINE: ceaa2404d370c7a40fcfb11d747a71c9fd1df044
         run: |
           APP="$(find build/arm64-osx -type d -name krkrz.app -print -quit)"
           test -n "$APP"
           EXECUTABLE="$APP/Contents/MacOS/krkrz"
           test -x "$EXECUTABLE"
           file "$EXECUTABLE"
-          lipo -archs "$EXECUTABLE"
+          lipo -archs "$EXECUTABLE" | grep -q arm64
           otool -L "$EXECUTABLE"
+          test -d "$APP/Contents/Frameworks"
+          mkdir -p "$APP/Contents/Resources"
+          cat > "$APP/Contents/Resources/GalLib-build-manifest.txt" <<EOF
+          umbrella=$UPSTREAM_COMMIT
+          core=$CORE_COMMIT
+          sdl3=$SDL3_COMMIT
+          vcpkg_baseline=$VCPKG_BASELINE
+          runner_arch=$(uname -m)
+          macos=$(sw_vers -productVersion)
+          clang=$(clang --version | head -n 1)
+          EOF
+          cat "$APP/Contents/Resources/GalLib-build-manifest.txt"
 
       - name: Upload runtime build artifact
         uses: actions/upload-artifact@v4

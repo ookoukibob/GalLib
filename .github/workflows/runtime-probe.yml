@@ -73,6 +73,15 @@ jobs:
         run: |
           cmake --build build/arm64-osx --config Release --target krkrz --parallel 3
 
+      - name: Smoke-test the upstream gallery demo
+        working-directory: ${{ runner.temp }}/krkrz_dev
+        run: |
+          set -o pipefail
+          APP="$(find build/arm64-osx -type d -name krkrz.app -print -quit)"
+          EXECUTABLE="$APP/Contents/MacOS/krkrz"
+          "$EXECUTABLE" "$RUNNER_TEMP/krkrz_dev/data/gallery" -demotest 2>&1 | tee "$RUNNER_TEMP/krkrz-demotest.log"
+          grep -q "@demotest:" "$RUNNER_TEMP/krkrz-demotest.log"
+
       - name: Verify bundle and write build manifest
         working-directory: ${{ runner.temp }}/krkrz_dev
         env:

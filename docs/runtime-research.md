@@ -165,7 +165,7 @@ The SDL3 source set includes:
 - `sdl3/environ/macwindow.mm`: macOS window support.
 - CMake builds the Apple target as a `MACOSX_BUNDLE`.
 
-This is the already-implemented native macOS host layer. GalLib should not recreate it. The client should launch the runtime as a separate process and let SDL own its game window, input, audio, and event loop.
+This is the already-implemented native macOS host layer. The CMake build also copies the selected dynamic plugin targets into the macOS bundle's `Contents/MacOS` directory and stages ANGLE / SDL runtime libraries in the bundle. GalLib should not recreate this layer. The client should launch the runtime as a separate process and let SDL own its game window, input, audio, and event loop.
 
 ### Project-path handling
 

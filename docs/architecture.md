@@ -53,7 +53,7 @@ Use the public `master` release snapshot of `krkrz_dev` for reproducible builds.
 - Its `src/core` gitlink was `2f2420c28791c911e53034728ccca462c8e12735`.
 - `krkrz_dev/develop` had a newer umbrella commit but pointed `src/core` at `c747f0908152afc2a4a1851f813a9da930904ba2`, which was not retrievable from the public `wamsoft/krkrz` repository during the audit. Do not pin that unresolved development snapshot for builds.
 
-The runtime build probe is in `.github/workflows/runtime-probe.yml`. It checks out the pinned umbrella and submodules, pins SDL3 and the vcpkg baseline, builds the ARM64 SDL3 bundle on a native Apple Silicon runner, verifies the executable architecture, writes a build manifest into the bundle, and uploads it as a short-lived CI artifact. A workflow definition is not itself proof of a successful build; inspect its run before treating the artifact as available.
+The runtime build probe is in `.github/workflows/runtime-probe.yml`. It checks out the pinned umbrella and submodules, pins SDL3 and the vcpkg baseline, builds the ARM64 SDL3 bundle on a native Apple Silicon runner, runs the upstream gallery's headless `-demotest` smoke test, verifies the executable architecture, writes a build manifest into the bundle, and uploads it as a short-lived CI artifact. A workflow definition is not itself proof of a successful build; inspect its run before treating the artifact as available.
 
 ## Game import and launch
 

@@ -1,0 +1,77 @@
+name: Upstream KiriKiri Runtime Probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/runtime-research.md"
+      - ".github/workflows/runtime-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Record host toolchain
+        run: |
+          uname -a
+          test "$(uname -m)" = "arm64"
+          xcode-select -p
+          clang --version
+          cmake --version
+          ninja --version
+
+      - name: Checkout pinned upstream umbrella and submodules
+        env:
+          UPSTREAM_COMMIT: 00f31de4043b2e6a9ae91c38d5d5a3bf172c1362
+          EXPECTED_CORE_COMMIT: 2f2420c28791c911e53034728ccca462c8e12735
+        run: |
+          git clone https://github.com/wamsoft/krkrz_dev.git "$RUNNER_TEMP/krkrz_dev"
+          git -C "$RUNNER_TEMP/krkrz_dev" checkout "$UPSTREAM_COMMIT"
+          git -C "$RUNNER_TEMP/krkrz_dev" submodule update --init --recursive
+          ACTUAL_CORE_COMMIT="$(git -C "$RUNNER_TEMP/krkrz_dev" ls-tree HEAD src/core | awk '{print $3}')"
+          echo "umbrella=$UPSTREAM_COMMIT"
+          echo "core=$ACTUAL_CORE_COMMIT"
+          test "$ACTUAL_CORE_COMMIT" = "$EXPECTED_CORE_COMMIT"
+
+      - name: Bootstrap the pinned vcpkg baseline
+        env:
+          VCPKG_BASELINE: ceaa2404d370c7a40fcfb11d747a71c9fd1df044
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout "$VCPKG_BASELINE"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Configure native Apple Silicon runtime
+        working-directory: ${{ runner.temp }}/krkrz_dev
+        run: |
+          cmake --preset arm64-osx -DKRKRZ_BUILD_TOOLS=OFF -DKRKRZ_BUILD_TESTS=OFF
+
+      - name: Build upstream SDL3 runtime
+        working-directory: ${{ runner.temp }}/krkrz_dev
+        run: |
+          cmake --build build/arm64-osx --config Release --target krkrz --parallel 3
+
+      - name: Verify runtime bundle architecture and dependencies
+        working-directory: ${{ runner.temp }}/krkrz_dev
+        run: |
+          APP="$(find build/arm64-osx -type d -name krkrz.app -print -quit)"
+          test -n "$APP"
+          EXECUTABLE="$APP/Contents/MacOS/krkrz"
+          test -x "$EXECUTABLE"
+          file "$EXECUTABLE"
+          lipo -archs "$EXECUTABLE"
+          otool -L "$EXECUTABLE"
+
+      - name: Upload runtime build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kirikiri-krkrz-macos-arm64
+          path: ${{ runner.temp }}/krkrz_dev/build/arm64-osx/core/krkrz.app
+          if-no-files-found: error
+          retention-days: 14

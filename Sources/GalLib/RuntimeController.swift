@@ -66,7 +66,8 @@ final class RuntimeController: ObservableObject {
                 guard let self else { return }
                 self.isRunning = false
                 self.runningGameTitle = nil
-                self.statusMessage = "已退出（代码 \(terminatedProcess.terminationStatus)）"
+                let reason = terminatedProcess.terminationReason == .uncaughtSignal ? "信号终止" : "正常退出"
+                self.statusMessage = "\(reason)（代码 \(terminatedProcess.terminationStatus)）"
                 self.process = nil
             }
         }
@@ -87,7 +88,7 @@ final class RuntimeController: ObservableObject {
 
     func stop() {
         guard let process, process.isRunning else { return }
-        statusMessage = "正在请求退出…"
+        statusMessage = "正在发送 SIGTERM…"
         process.terminate()
     }
 

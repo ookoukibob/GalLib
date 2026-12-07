@@ -23,7 +23,7 @@ jobs:
       - name: Check out the exact runtime-tested source
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Download the matching KiriKiri runtime
         uses: actions/download-artifact@v4
@@ -41,6 +41,17 @@ jobs:
           APP="dist/GalLib.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Runtimes"
           cp ".build/release/GalLib" "$APP/Contents/MacOS/GalLib"
+          while IFS= read -r rpath; do
+            case "$rpath" in
+              /Library/Developer/CommandLineTools/*|/Applications/Xcode.app/*)
+                install_name_tool -delete_rpath "$rpath" "$APP/Contents/MacOS/GalLib"
+                ;;
+            esac
+          done < <(otool -l "$APP/Contents/MacOS/GalLib" | awk '/LC_RPATH/{in_rpath=1} in_rpath && /^ *path /{print $2; in_rpath=0}')
+          if otool -l "$APP/Contents/MacOS/GalLib" | grep -A2 LC_RPATH | grep -qE "path /(Library/Developer/CommandLineTools|Applications/Xcode.app)"; then
+            echo "::error::toolchain absolute RPATH remains in GalLib"
+            exit 1
+          fi
           ditto "dist/runtime/krkrz.app" "$APP/Contents/Resources/Runtimes/krkrz.app"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -72,6 +83,9 @@ jobs:
           cat "dist/GalLib-macos-arm64.zip.sha256"
 
       - name: Publish GitHub prerelease
+        # Publishing is opt-in: set repository variable GALLIB_ALLOW_RELEASE=true.
+        # Packaging still runs on every successful runtime probe for verification.
+        if: ${{ vars.GALLIB_ALLOW_RELEASE == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: v0.1.0-alpha.1

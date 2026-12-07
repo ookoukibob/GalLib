@@ -13,9 +13,9 @@ GalLib 是客户端，不是游戏引擎：
 
 早期开发阶段。已经有基础 SwiftUI 界面、游戏目录导入、运行时路径配置和独立进程启动管理。
 
-当前首选运行时是 Wamsoft 维护的跨平台 KiriKiri Z SDL3 构建（固定到公开 release commit）。它是 KiriKiri Z 的跨平台派生版，不是未经修改的原始上游。其 macOS ARM64 构建正在通过 GitHub Actions 验证。
+当前首选运行时是 Wamsoft 维护的跨平台 KiriKiri Z SDL3 构建（固定到公开 release commit）。它是 KiriKiri Z 的跨平台派生版，不是未经修改的原始上游。本机已完成 arm64 构建、上游 Gallery Demo 的 `-demotest` 验证，并将运行时内置进 `dist/GalLib.app`；GitHub Actions 的实际运行结果请以 Actions 页面为准，工作流定义本身不代表已通过。
 
-尚未完成真实商业游戏的兼容性测试，因此目前不宣称任何具体游戏可运行。
+尚未完成真实商业游戏的兼容性测试，因此目前不宣称任何具体游戏可运行。本地产物仅 ad-hoc 签名，未使用 Developer ID，也未公证，不具备正常 Gatekeeper 分发条件。
 
 ## 技术栈
 
@@ -33,6 +33,15 @@ GalLib 是客户端，不是游戏引擎：
 swift build
 swift run
 ```
+
+在装有完整 Xcode 的机器上这是标准路径。本机只有 Command Line Tools，macOS 27.2 SDK 将 SwiftUI `@State` 声明为需要 Xcode 宏插件 `SwiftUIMacros` 的 external macro，默认 SDK 下会编译失败；这只影响本机环境，不代表项目或 CI 的配置要求。本机临时构建使用（不作为长期标准）：
+
+```sh
+SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
+  swift build --disable-sandbox
+```
+
+运行时构建步骤、固定依赖版本与验证结果见 `docs/local-build-report.md`。
 
 ## 原则
 

@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: kirikiri-runtime-probe
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -73,13 +73,48 @@ jobs:
         run: |
           cmake --build build/arm64-osx --config Release --target krkrz --parallel 3
 
+      - name: Normalize runtime bundle rpaths
+        working-directory: ${{ runner.temp }}/krkrz_dev
+        run: |
+          set -euo pipefail
+          APP="$PWD/build/arm64-osx/core/Release/krkrz.app"
+          EXECUTABLE="$APP/Contents/MacOS/krkrz"
+          if [ ! -x "$EXECUTABLE" ]; then
+            echo "::error::Release krkrz.app executable missing at $EXECUTABLE"
+            exit 1
+          fi
+          while IFS= read -r rpath; do
+            case "$rpath" in
+              "$PWD"/build/*)
+                install_name_tool -delete_rpath "$rpath" "$EXECUTABLE"
+                ;;
+            esac
+          done < <(otool -l "$EXECUTABLE" | awk '/LC_RPATH/{in_rpath=1} in_rpath && /^ *path /{print $2; in_rpath=0}')
+          if ! otool -l "$EXECUTABLE" | grep -A2 LC_RPATH | grep -q "path @executable_path "; then
+            install_name_tool -add_rpath @executable_path "$EXECUTABLE"
+          fi
+          if otool -l "$EXECUTABLE" | grep -A2 LC_RPATH | grep -q "path /"; then
+            echo "::error::absolute RPATH remains in $EXECUTABLE"
+            exit 1
+          fi
+          otool -l "$EXECUTABLE" | grep -A2 LC_RPATH
+
       - name: Smoke-test the upstream gallery demo
         working-directory: ${{ runner.temp }}/krkrz_dev
         run: |
-          set -o pipefail
-          APP="$(find build/arm64-osx -type d -name krkrz.app -print -quit)"
+          set -euo pipefail
+          APP="$PWD/build/arm64-osx/core/Release/krkrz.app"
           EXECUTABLE="$APP/Contents/MacOS/krkrz"
-          "$EXECUTABLE" "$RUNNER_TEMP/krkrz_dev/data/gallery" -demotest 2>&1 | tee "$RUNNER_TEMP/krkrz-demotest.log"
+          if [ ! -x "$EXECUTABLE" ]; then
+            echo "::error::Release krkrz.app executable missing at $EXECUTABLE"
+            exit 1
+          fi
+          GALLERY="$PWD/src/core/data/gallery"
+          if [ ! -f "$GALLERY/startup.tjs" ]; then
+            echo "::error::Gallery demo not found at $GALLERY/startup.tjs; check src/core submodule checkout"
+            exit 1
+          fi
+          "$EXECUTABLE" "$GALLERY" -demotest 2>&1 | tee "$RUNNER_TEMP/krkrz-demotest.log"
           grep -q "@demotest:" "$RUNNER_TEMP/krkrz-demotest.log"
 
       - name: Verify bundle and write build manifest
@@ -90,13 +125,17 @@ jobs:
           SDL3_COMMIT: e133ee280ee60b413ee4dd14c18a2e50f9fdd289
           VCPKG_BASELINE: ceaa2404d370c7a40fcfb11d747a71c9fd1df044
         run: |
-          APP="$(find build/arm64-osx -type d -name krkrz.app -print -quit)"
-          test -n "$APP"
+          set -euo pipefail
+          APP="$PWD/build/arm64-osx/core/Release/krkrz.app"
           EXECUTABLE="$APP/Contents/MacOS/krkrz"
-          test -x "$EXECUTABLE"
+          if [ ! -x "$EXECUTABLE" ]; then
+            echo "::error::Release krkrz.app executable missing at $EXECUTABLE"
+            exit 1
+          fi
           file "$EXECUTABLE"
           lipo -archs "$EXECUTABLE" | grep -q arm64
           otool -L "$EXECUTABLE"
+          otool -l "$EXECUTABLE" | grep -A2 LC_RPATH
           test -d "$APP/Contents/Frameworks"
           mkdir -p "$APP/Contents/Resources"
           cat > "$APP/Contents/Resources/GalLib-build-manifest.txt" <<EOF

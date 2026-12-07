@@ -1,6 +1,6 @@
 # Runtime Feasibility Research
 
-> Status: initial source audit; no local build or game launch has been performed.
+> Status: source audit plus a local arm64 build and upstream Gallery Demo `-demotest` run. No commercial game has been launched or tested.
 > Target host: macOS on Apple Silicon (arm64), initially MacBook Air M4.
 > Decision scope: select an upstream-compatible Kirikiri runtime for GalLib without committing to an integration mode prematurely.
 
@@ -58,7 +58,7 @@ This is a **candidate selection for a technical spike**, not yet a final compati
 
 ## What is not verified yet
 
-1. Whether the current Wamsoft LIB variant builds successfully on the target macOS / Xcode / Apple Clang / vcpkg toolchain.
+1. Whether the current Wamsoft LIB variant builds successfully on the target macOS / Xcode / Apple Clang / vcpkg toolchain. (The SDL3 desktop variant has been built locally; the LIB variant has not been built because the selected integration is a separate process.)
 2. The actual public host-facing API and lifecycle contract for libkrkrz:
    - initialization / shutdown;
    - event-loop pumping and thread ownership;
@@ -68,7 +68,7 @@ This is a **candidate selection for a technical spike**, not yet a final compati
    - error and log callbacks;
    - whether the host can supply its own NSWindow / Metal / OpenGL context or whether the engine owns its window.
 3. Whether a SwiftUI host can integrate the LIB build cleanly through a small Objective-C++ / C ABI bridge. The inspected CMake target is a static library assembled from the core, OpenGL, GENERIC, platform, and additional source sets; its public include directories and headers are exported, but the inspected target definition does not itself establish a documented, stable C ABI or host lifecycle contract.
-4. Whether the SDL3 executable build can be launched as an external process with robust lifecycle control on macOS.
+4. Whether the SDL3 executable build can be launched as an external process with robust lifecycle control on macOS. (The pinned SDL3 runtime was built and its gallery `-demotest` passed locally; client-side process lifecycle testing with a game is still limited by GUI verification.)
 5. Real-world compatibility across XP3 games, especially:
    - KiriKiri2 vs KiriKiri Z version assumptions;
    - TJS2 / KAG script behavior;
@@ -100,16 +100,16 @@ One important CMake detail: LIB is built from the engine's core / OpenGL / GENER
 
 ## Next spike acceptance criteria
 
-- [ ] Pin exact umbrella and engine commits; record branch and submodule SHAs.
-- [ ] Initialize all submodules recursively.
-- [ ] Configure and build arm64-osx SDL3 variant on Apple Silicon.
-- [ ] Configure and build arm64-osx LIB variant.
-- [ ] Record compiler, CMake, Ninja, vcpkg, SDL3, and dependency versions.
-- [ ] Identify the LIB host API from headers / exported symbols and document lifecycle + threading.
-- [ ] Launch the engine's own demo under macOS.
+- [x] Pin exact umbrella and engine commits; record branch and submodule SHAs.
+- [x] Initialize all submodules recursively.
+- [x] Configure and build arm64-osx SDL3 variant on Apple Silicon.
+- [ ] Configure and build arm64-osx LIB variant. (Not required by the selected integration.)
+- [x] Record compiler, CMake, Ninja, vcpkg, SDL3, and dependency versions.
+- [x] Identify the LIB host API from headers / exported symbols and document lifecycle + threading.
+- [x] Launch the engine's own demo under macOS (upstream gallery `-demotest`, exit code 0).
 - [ ] Launch at least one legally obtained, unmodified XP3 game; record exact game/version and observed behavior.
 - [ ] Separate failures caused by runtime support, missing plugins, encryption, codecs, or game-specific assumptions.
-- [ ] Decide the integration mode only after the above evidence exists.
+- [x] Decide the integration mode: SDL3 desktop runtime as a separate process.
 
 ## References
 
@@ -200,4 +200,4 @@ The client implementation now provides:
 - process launch and graceful terminate;
 - stdout/stderr log capture per game.
 
-The runtime itself is not yet bundled. The macOS ARM64 workflow builds a pinned bundle (umbrella, engine, SDL3 and vcpkg baseline) and uploads it as an artifact; a successful workflow run and a real game test are still required.
+The pinned macOS ARM64 runtime is now bundled into the locally assembled `dist/GalLib.app` (as verified locally); the GitHub Actions workflow builds the same pinned bundle and uploads it as an artifact for release packaging. A real commercial game test and a successful CI run are still required before making compatibility claims.

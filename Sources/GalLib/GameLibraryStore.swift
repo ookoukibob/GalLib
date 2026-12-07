@@ -87,6 +87,15 @@ final class GameLibraryStore: ObservableObject {
         try? fileManager.createDirectory(at: appDirectory, withIntermediateDirectories: true)
         dataFileURL = appDirectory.appendingPathComponent("library.json")
         load()
+
+        // Prefer a bundled runtime in release builds when the user has not
+        // configured an external one. Explicit user selection always wins.
+        if runtimePath == nil,
+           let bundledRuntime = Bundle.main.resourceURL?
+                .appendingPathComponent("Runtimes/krkrz.app", isDirectory: true),
+           fileManager.fileExists(atPath: bundledRuntime.path) {
+            runtimePath = bundledRuntime.path
+        }
     }
 
     func importGame(from folder: URL) throws {

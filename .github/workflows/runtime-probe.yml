@@ -41,6 +41,31 @@ jobs:
           echo "core=$ACTUAL_CORE_COMMIT"
           test "$ACTUAL_CORE_COMMIT" = "$EXPECTED_CORE_COMMIT"
 
+      - name: Apply GalLib runtime compatibility patches
+        run: |
+          set -euo pipefail
+          PATCH_DIR="$GITHUB_WORKSPACE/patches/runtime"
+          CORE="$RUNNER_TEMP/krkrz_dev/src/core"
+          if [ ! -d "$PATCH_DIR" ]; then
+            echo "::error::Patch directory missing: $PATCH_DIR"
+            exit 1
+          fi
+          shopt -s nullglob
+          patches=("$PATCH_DIR"/*.patch)
+          if [ ${#patches[@]} -eq 0 ]; then
+            echo "::error::No runtime patches found in $PATCH_DIR"
+            exit 1
+          fi
+          for p in "${patches[@]}"; do
+            echo "applying $(basename "$p")"
+            if ! git -C "$CORE" apply --check "$p"; then
+              echo "::error::Patch does not apply to core: $(basename "$p")"
+              exit 1
+            fi
+            git -C "$CORE" apply "$p"
+          done
+          git -C "$CORE" --no-pager diff --stat
+
       - name: Checkout pinned SDL3 dependency
         env:
           SDL3_COMMIT: e133ee280ee60b413ee4dd14c18a2e50f9fdd289
@@ -138,11 +163,13 @@ jobs:
           otool -l "$EXECUTABLE" | grep -A2 LC_RPATH
           test -d "$APP/Contents/Frameworks"
           mkdir -p "$APP/Contents/Resources"
+          CORE_PATCHES="$(cd "$GITHUB_WORKSPACE/patches/runtime" && ls *.patch | tr '\n' ' ')"
           cat > "$APP/Contents/Resources/GalLib-build-manifest.txt" <<EOF
           umbrella=$UPSTREAM_COMMIT
           core=$CORE_COMMIT
           sdl3=$SDL3_COMMIT
           vcpkg_baseline=$VCPKG_BASELINE
+          core_patches=$CORE_PATCHES
           runner_arch=$(uname -m)
           macos=$(sw_vers -productVersion)
           clang=$(clang --version | head -n 1)

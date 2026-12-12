@@ -21,16 +21,23 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # Use the PR branch name. A raw commit SHA is interpreted by
-          # checkout's fetch refspec as a branch pattern and is not fetched.
-          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      # This repository uses Git's SHA-256 object format. actions/checkout
+      # initializes a SHA-1 repository, so fetch fails with an algorithm
+      # mismatch. The build only needs source files, not Git metadata.
+      - name: Download source archive
+        env:
+          SOURCE_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          curl --fail --location --retry 3 \
+            "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/refs/heads/${SOURCE_REF}" \
+            --output "$RUNNER_TEMP/source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/source.tar.gz" --strip-components=1
+
       - name: Verify Apple Silicon runner
         run: |
           uname -m
           test "$(uname -m)" = "arm64"
       - name: Show Swift version
-        run: swift --version
+      - run: swift --version
       - name: Build
         run: swift build

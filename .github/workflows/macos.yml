@@ -22,6 +22,10 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Check out the PR head directly; the synthetic refs/pull/<n>/merge ref
+          # can be temporarily unavailable for API-created PRs.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Verify Apple Silicon runner
         run: |
           uname -m

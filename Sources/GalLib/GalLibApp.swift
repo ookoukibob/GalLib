@@ -155,6 +155,11 @@ private struct LibraryView: View {
                     Text(game.detectedLayout)
                 }
                 GridRow {
+                    Text("Windows 程序")
+                        .foregroundStyle(.secondary)
+                    Text(game.windowsExecutablePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "未选择")
+                }
+                GridRow {
                     Text("导入时间")
                         .foregroundStyle(.secondary)
                     Text(game.importedAt.formatted(date: .abbreviated, time: .shortened))
@@ -166,25 +171,52 @@ private struct LibraryView: View {
                 }
             }
 
-            HStack(spacing: 12) {
-                Button {
-                    do {
-                        try runtime.launch(game: game, runtimePath: library.runtimePath)
-                        library.markPlayed(game)
-                    } catch {
-                        alertMessage = error.localizedDescription
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Button {
+                        chooseWindowsExecutable(for: game)
+                    } label: {
+                        Label("选择 Windows EXE…", systemImage: "doc.badge.plus")
                     }
-                } label: {
-                    Label("启动游戏", systemImage: "play.fill")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(runtime.isRunning)
+                    .disabled(runtime.isRunning)
 
-                Button(role: .destructive) {
-                    library.remove(game)
-                    selectedGameID = nil
-                } label: {
-                    Label("移除", systemImage: "trash")
+                    Button {
+                        do {
+                            try runtime.launchWindows(
+                                game: game,
+                                wineExecutablePath: library.wineExecutablePath,
+                                winePrefixPath: library.winePrefixPath
+                            )
+                            library.markPlayed(game)
+                        } catch {
+                            alertMessage = error.localizedDescription
+                        }
+                    } label: {
+                        Label("通过 Wine 启动", systemImage: "play.rectangle")
+                    }
+                    .disabled(runtime.isRunning || game.windowsExecutablePath == nil || library.wineExecutablePath == nil)
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        do {
+                            try runtime.launch(game: game, runtimePath: library.runtimePath)
+                            library.markPlayed(game)
+                        } catch {
+                            alertMessage = error.localizedDescription
+                        }
+                    } label: {
+                        Label("启动游戏", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(runtime.isRunning)
+
+                    Button(role: .destructive) {
+                        library.remove(game)
+                        selectedGameID = nil
+                    } label: {
+                        Label("移除", systemImage: "trash")
+                    }
                 }
             }
 
@@ -197,6 +229,24 @@ private struct LibraryView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func chooseWindowsExecutable(for game: GameEntry) {
+        let panel = NSOpenPanel()
+        panel.title = "选择 Windows 游戏程序"
+        panel.message = "选择 Windows .exe 文件（建议位于该游戏目录中）。"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = game.rootURL
+        panel.allowedContentTypes = [UTType(filenameExtension: "exe") ?? .data]
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard url.pathExtension.lowercased() == "exe" else {
+            alertMessage = "请选择 .exe 文件。"
+            return
+        }
+        library.setWindowsExecutable(url.path, for: game)
     }
 
     private func importGame() {
@@ -246,6 +296,36 @@ private struct RuntimeSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Windows 运行时（Wine / CrossOver）") {
+                LabeledContent("Wine 可执行文件", value: library.wineExecutablePath ?? "尚未配置")
+                HStack {
+                    Button("选择 Wine 程序…") {
+                        chooseWineExecutable()
+                    }
+                    if library.wineExecutablePath != nil {
+                        Button("清除") {
+                            library.wineExecutablePath = nil
+                        }
+                    }
+                }
+
+                LabeledContent("Wine Prefix / Bottle", value: library.winePrefixPath ?? "使用默认 Prefix")
+                HStack {
+                    Button("选择 Prefix…") {
+                        chooseWinePrefix()
+                    }
+                    if library.winePrefixPath != nil {
+                        Button("清除") {
+                            library.winePrefixPath = nil
+                        }
+                    }
+                }
+
+                Text("选择 Wine 或 CrossOver 内的 wine 命令。Prefix 可留空使用默认环境；使用 CrossOver 时，可选择对应 Bottle 目录。GalLib 不内置 Wine，也不保证所有 Windows 插件或游戏均可运行。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("进程状态") {
                 LabeledContent("状态", value: runtime.statusMessage)
                 if let game = runtime.runningGameTitle {
@@ -265,9 +345,9 @@ private struct RuntimeSettingsView: View {
             }
 
             Section("运行时策略") {
-                LabeledContent("集成方式", value: "独立进程")
-                LabeledContent("引擎来源", value: "Wamsoft KiriKiri Z / SDL3")
-                Text("GalLib 不重写 TJS、KAG 或 XP3。每个游戏由独立的 KiriKiri Z 运行时进程负责执行。")
+                LabeledContent("原生后端", value: "Wamsoft KiriKiri Z / SDL3")
+                LabeledContent("Windows 后端", value: library.wineExecutablePath == nil ? "未配置" : "Wine / CrossOver")
+                Text("按游戏选择执行路径：原生后端运行 macOS KiriKiri Z；Windows 后端通过用户安装的 Wine 兼容层启动原版 .exe。GalLib 不重写 TJS、KAG 或 XP3。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -283,6 +363,29 @@ private struct RuntimeSettingsView: View {
         } message: {
             Text(alertMessage ?? "")
         }
+    }
+
+    private func chooseWineExecutable() {
+        let panel = NSOpenPanel()
+        panel.title = "选择 Wine 可执行文件"
+        panel.message = "选择 Wine / CrossOver 安装目录中的 wine 命令。"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        library.wineExecutablePath = url.path
+    }
+
+    private func chooseWinePrefix() {
+        let panel = NSOpenPanel()
+        panel.title = "选择 Wine Prefix / CrossOver Bottle"
+        panel.message = "选择已有 Prefix 或 Bottle 文件夹；不会自动创建或修改它。"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        library.winePrefixPath = url.path
     }
 
     private func chooseRuntime() {

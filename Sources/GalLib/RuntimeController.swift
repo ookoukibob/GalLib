@@ -5,6 +5,11 @@ import Foundation
 enum RuntimeLaunchError: LocalizedError {
     case runtimeNotConfigured
     case runtimeNotExecutable(URL)
+    case wineNotConfigured
+    case wineExecutableNotExecutable(URL)
+    case windowsExecutableNotConfigured
+    case windowsExecutableNotFound(URL)
+    case winePrefixNotFound(URL)
     case alreadyRunning
     case launchFailed(String)
 
@@ -14,6 +19,16 @@ enum RuntimeLaunchError: LocalizedError {
             return "请先在“运行时”页面选择 KiriKiri 运行时。"
         case .runtimeNotExecutable(let url):
             return "找不到可执行的 KiriKiri 程序：\(url.path)"
+        case .wineNotConfigured:
+            return "请先在“运行时”页面选择 Wine 或 CrossOver 的 wine 可执行文件。"
+        case .wineExecutableNotExecutable(let url):
+            return "找不到可执行的 Wine 程序：\(url.path)"
+        case .windowsExecutableNotConfigured:
+            return "请先为这个游戏选择 Windows .exe 程序。"
+        case .windowsExecutableNotFound(let url):
+            return "找不到有效的 Windows 游戏程序：\(url.path)"
+        case .winePrefixNotFound(let url):
+            return "找不到 Wine Prefix / CrossOver Bottle：\(url.path)"
         case .alreadyRunning:
             return "当前已有游戏正在运行。"
         case .launchFailed(let message):
@@ -39,12 +54,62 @@ final class RuntimeController: ObservableObject {
 
         let selectedURL = URL(fileURLWithPath: runtimePath)
         let executableURL = try Self.resolveExecutable(from: selectedURL)
-        let logURL = try Self.makeLogFile(for: game)
+        let task = Process()
+        task.executableURL = executableURL
+        task.arguments = [game.launchArgument]
+        task.currentDirectoryURL = executableURL.deletingLastPathComponent()
+        try start(task, game: game, status: "正在运行")
+    }
 
-        guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
-            throw RuntimeLaunchError.runtimeNotExecutable(executableURL)
+    /// Launches the game's original Windows build through a user-installed Wine-compatible runtime.
+    /// The selected prefix is passed as WINEPREFIX; no Wine distribution or game files are bundled.
+    func launchWindows(game: GameEntry, wineExecutablePath: String?, winePrefixPath: String?) throws {
+        guard !isRunning else { throw RuntimeLaunchError.alreadyRunning }
+        guard let wineExecutablePath, !wineExecutablePath.isEmpty else {
+            throw RuntimeLaunchError.wineNotConfigured
+        }
+        guard let windowsExecutablePath = game.windowsExecutablePath,
+              !windowsExecutablePath.isEmpty else {
+            throw RuntimeLaunchError.windowsExecutableNotConfigured
         }
 
+        let wineURL = URL(fileURLWithPath: wineExecutablePath)
+        guard FileManager.default.isExecutableFile(atPath: wineURL.path) else {
+            throw RuntimeLaunchError.wineExecutableNotExecutable(wineURL)
+        }
+
+        let gameExecutableURL = URL(fileURLWithPath: windowsExecutablePath)
+        var isDirectory: ObjCBool = false
+        let executableExists = FileManager.default.fileExists(
+            atPath: gameExecutableURL.path,
+            isDirectory: &isDirectory
+        )
+        guard gameExecutableURL.pathExtension.lowercased() == "exe",
+              executableExists,
+              !isDirectory.boolValue else {
+            throw RuntimeLaunchError.windowsExecutableNotFound(gameExecutableURL)
+        }
+
+        var environment = ProcessInfo.processInfo.environment
+        if let winePrefixPath, !winePrefixPath.isEmpty {
+            var prefixIsDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: winePrefixPath, isDirectory: &prefixIsDirectory),
+                  prefixIsDirectory.boolValue else {
+                throw RuntimeLaunchError.winePrefixNotFound(URL(fileURLWithPath: winePrefixPath))
+            }
+            environment["WINEPREFIX"] = winePrefixPath
+        }
+
+        let task = Process()
+        task.executableURL = wineURL
+        task.arguments = [gameExecutableURL.path]
+        task.currentDirectoryURL = game.rootURL
+        task.environment = environment
+        try start(task, game: game, status: "正在通过 Wine 运行")
+    }
+
+    private func start(_ task: Process, game: GameEntry, status: String) throws {
+        let logURL = try Self.makeLogFile(for: game)
         let logHandle: FileHandle
         do {
             logHandle = try FileHandle(forWritingTo: logURL)
@@ -53,13 +118,8 @@ final class RuntimeController: ObservableObject {
             throw RuntimeLaunchError.launchFailed("无法创建日志文件：\(error.localizedDescription)")
         }
 
-        let task = Process()
-        task.executableURL = executableURL
-        task.arguments = [game.launchArgument]
-        task.currentDirectoryURL = executableURL.deletingLastPathComponent()
         task.standardOutput = logHandle
         task.standardError = logHandle
-
         task.terminationHandler = { [weak self] terminatedProcess in
             try? logHandle.close()
             Task { @MainActor [weak self] in
@@ -82,7 +142,7 @@ final class RuntimeController: ObservableObject {
         process = task
         isRunning = true
         runningGameTitle = game.title
-        statusMessage = "正在运行"
+        statusMessage = status
         lastLogPath = logURL.path
     }
 

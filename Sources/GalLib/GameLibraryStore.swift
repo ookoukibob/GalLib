@@ -6,6 +6,7 @@ struct GameEntry: Identifiable, Codable, Hashable {
     var title: String
     var rootPath: String
     var launchArgument: String
+    var windowsExecutablePath: String?
     var detectedLayout: String
     var importedAt: Date
     var lastPlayedAt: Date?
@@ -50,6 +51,7 @@ struct GameEntry: Identifiable, Codable, Hashable {
             title: root.lastPathComponent,
             rootPath: root.path,
             launchArgument: launchArgument,
+            windowsExecutablePath: nil,
             detectedLayout: layout,
             importedAt: Date(),
             lastPlayedAt: nil
@@ -75,6 +77,12 @@ enum GameLibraryError: LocalizedError {
 final class GameLibraryStore: ObservableObject {
     @Published private(set) var games: [GameEntry] = []
     @Published var runtimePath: String? {
+        didSet { persist() }
+    }
+    @Published var wineExecutablePath: String? {
+        didSet { persist() }
+    }
+    @Published var winePrefixPath: String? {
         didSet { persist() }
     }
 
@@ -113,6 +121,12 @@ final class GameLibraryStore: ObservableObject {
         persist()
     }
 
+    func setWindowsExecutable(_ path: String?, for game: GameEntry) {
+        guard let index = games.firstIndex(where: { $0.id == game.id }) else { return }
+        games[index].windowsExecutablePath = path
+        persist()
+    }
+
     func markPlayed(_ game: GameEntry) {
         guard let index = games.firstIndex(where: { $0.id == game.id }) else { return }
         games[index].lastPlayedAt = Date()
@@ -126,10 +140,17 @@ final class GameLibraryStore: ObservableObject {
         }
         games = saved.games
         runtimePath = saved.runtimePath
+        wineExecutablePath = saved.wineExecutablePath
+        winePrefixPath = saved.winePrefixPath
     }
 
     private func persist() {
-        let snapshot = LibrarySnapshot(games: games, runtimePath: runtimePath)
+        let snapshot = LibrarySnapshot(
+            games: games,
+            runtimePath: runtimePath,
+            wineExecutablePath: wineExecutablePath,
+            winePrefixPath: winePrefixPath
+        )
         guard let data = try? JSONEncoder.pretty.encode(snapshot) else { return }
         try? data.write(to: dataFileURL, options: .atomic)
     }
@@ -138,6 +159,8 @@ final class GameLibraryStore: ObservableObject {
 private struct LibrarySnapshot: Codable {
     var games: [GameEntry]
     var runtimePath: String?
+    var wineExecutablePath: String?
+    var winePrefixPath: String?
 }
 
 private enum GameLibraryImportError: LocalizedError {

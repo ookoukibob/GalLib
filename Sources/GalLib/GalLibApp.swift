@@ -234,7 +234,7 @@ private struct LibraryView: View {
     private func chooseWindowsExecutable(for game: GameEntry) {
         let panel = NSOpenPanel()
         panel.title = "选择 Windows 游戏程序"
-        panel.message = "选择该游戏目录中的 Windows .exe 文件。"
+        panel.message = "选择 Windows .exe 文件（建议位于该游戏目录中）。"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false

@@ -23,9 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Check out the PR head directly; the synthetic refs/pull/<n>/merge ref
-          # can be temporarily unavailable for API-created PRs.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Use the PR branch name. A raw commit SHA is interpreted by
+          # checkout's fetch refspec as a branch pattern and is not fetched.
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - name: Verify Apple Silicon runner
         run: |
           uname -m

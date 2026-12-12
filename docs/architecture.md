@@ -83,3 +83,13 @@ Never label a game compatible based only on finding an XP3 file or successfully 
 ## Licensing
 
 The engine repository has a modified BSD-style Kirikiri Z license and separately tracked third-party notices. The umbrella repository combines independently licensed plugins and scripts. Before distributing a bundled runtime, collect the license inventory for the exact pinned revision and enabled components. GalLib does not bundle game data or bypass DRM.
+
+
+## Windows-only game dependencies on macOS
+
+The bundled Wamsoft SDL3 runtime is a native macOS KiriKiri Z build. It cannot load PE-format Windows DLL plugins or provide arbitrary Win32 APIs merely because a game directory contains those files. GalLib therefore keeps two execution paths separate:
+
+- **Native path:** launch the macOS KiriKiri Z runtime for games supported by that runtime and its available plugins.
+- **Windows path:** when a game depends on Windows-only plugins or APIs, select that game's original Windows `.exe` and launch it through a user-installed Wine-compatible runtime (for example, Wine or CrossOver). GalLib passes the executable as a process argument, uses the game directory as the working directory, and optionally sets `WINEPREFIX` to the selected prefix / bottle.
+
+This is a fallback, not a compatibility guarantee. Success still depends on the Wine implementation, the bottle's architecture and installed dependencies, graphics/audio/video paths, game-specific DLLs, and any DRM or platform restrictions. GalLib does not bundle Wine, install Windows dependencies, patch game binaries, or bypass DRM. See [Windows runtime guide](windows-runtime.md).

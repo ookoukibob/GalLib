@@ -6,6 +6,7 @@ enum RuntimeLaunchError: LocalizedError {
     case runtimeNotConfigured
     case runtimeNotExecutable(URL)
     case wineNotConfigured
+    case wineExecutableNotExecutable(URL)
     case windowsExecutableNotConfigured
     case windowsExecutableNotFound(URL)
     case winePrefixNotFound(URL)
@@ -20,10 +21,12 @@ enum RuntimeLaunchError: LocalizedError {
             return "找不到可执行的 KiriKiri 程序：\(url.path)"
         case .wineNotConfigured:
             return "请先在“运行时”页面选择 Wine 或 CrossOver 的 wine 可执行文件。"
+        case .wineExecutableNotExecutable(let url):
+            return "找不到可执行的 Wine 程序：\(url.path)"
         case .windowsExecutableNotConfigured:
             return "请先为这个游戏选择 Windows .exe 程序。"
         case .windowsExecutableNotFound(let url):
-            return "找不到 Windows 游戏程序：\(url.path)"
+            return "找不到有效的 Windows 游戏程序：\(url.path)"
         case .winePrefixNotFound(let url):
             return "找不到 Wine Prefix / CrossOver Bottle：\(url.path)"
         case .alreadyRunning:
@@ -72,21 +75,26 @@ final class RuntimeController: ObservableObject {
 
         let wineURL = URL(fileURLWithPath: wineExecutablePath)
         guard FileManager.default.isExecutableFile(atPath: wineURL.path) else {
-            throw RuntimeLaunchError.runtimeNotExecutable(wineURL)
+            throw RuntimeLaunchError.wineExecutableNotExecutable(wineURL)
         }
 
         let gameExecutableURL = URL(fileURLWithPath: windowsExecutablePath)
+        var isDirectory: ObjCBool = false
+        let executableExists = FileManager.default.fileExists(
+            atPath: gameExecutableURL.path,
+            isDirectory: &isDirectory
+        )
         guard gameExecutableURL.pathExtension.lowercased() == "exe",
-              FileManager.default.isExecutableFile(atPath: gameExecutableURL.path) ||
-                FileManager.default.fileExists(atPath: gameExecutableURL.path) else {
+              executableExists,
+              !isDirectory.boolValue else {
             throw RuntimeLaunchError.windowsExecutableNotFound(gameExecutableURL)
         }
 
         var environment = ProcessInfo.processInfo.environment
         if let winePrefixPath, !winePrefixPath.isEmpty {
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: winePrefixPath, isDirectory: &isDirectory),
-                  isDirectory.boolValue else {
+            var prefixIsDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: winePrefixPath, isDirectory: &prefixIsDirectory),
+                  prefixIsDirectory.boolValue else {
                 throw RuntimeLaunchError.winePrefixNotFound(URL(fileURLWithPath: winePrefixPath))
             }
             environment["WINEPREFIX"] = winePrefixPath

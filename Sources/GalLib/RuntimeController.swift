@@ -30,6 +30,8 @@ enum RuntimeLaunchError: LocalizedError {
             return "找不到有效的 Windows 游戏程序：\(url.path)"
         case .winePrefixNotFound(let url):
             return "找不到 Wine Prefix / CrossOver Bottle：\(url.path)"
+        case .winePrefixInvalid(let url):
+            return "所选目录不是已初始化的 Wine Prefix / CrossOver Bottle（缺少 drive_c、system.reg 或 user.reg）：\(url.path)"
         case .alreadyRunning:
             return "当前已有游戏正在运行。"
         case .launchFailed(let message):

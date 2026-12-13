@@ -10,6 +10,7 @@ enum RuntimeLaunchError: LocalizedError {
     case windowsExecutableNotConfigured
     case windowsExecutableNotFound(URL)
     case winePrefixNotFound(URL)
+    case winePrefixInvalid(URL)
     case alreadyRunning
     case launchFailed(String)
 
@@ -92,10 +93,14 @@ final class RuntimeController: ObservableObject {
 
         var environment = ProcessInfo.processInfo.environment
         if let winePrefixPath, !winePrefixPath.isEmpty {
+            let prefixURL = URL(fileURLWithPath: winePrefixPath)
             var prefixIsDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: winePrefixPath, isDirectory: &prefixIsDirectory),
+            guard FileManager.default.fileExists(atPath: prefixURL.path, isDirectory: &prefixIsDirectory),
                   prefixIsDirectory.boolValue else {
-                throw RuntimeLaunchError.winePrefixNotFound(URL(fileURLWithPath: winePrefixPath))
+                throw RuntimeLaunchError.winePrefixNotFound(prefixURL)
+            }
+            guard Self.isValidWinePrefix(at: prefixURL) else {
+                throw RuntimeLaunchError.winePrefixInvalid(prefixURL)
             }
             environment["WINEPREFIX"] = winePrefixPath
         }
@@ -180,6 +185,30 @@ final class RuntimeController: ObservableObject {
         }
 
         throw RuntimeLaunchError.runtimeNotExecutable(selectedURL)
+    }
+
+    /// Checks the stable markers shared by initialized Wine prefixes and CrossOver bottles.
+    /// This is a structural sanity check, not a guarantee that the prefix is usable for a game.
+    private static func isValidWinePrefix(at url: URL) -> Bool {
+        let fileManager = FileManager.default
+
+        var driveCIsDirectory: ObjCBool = false
+        let driveC = url.appendingPathComponent("drive_c", isDirectory: true)
+        guard fileManager.fileExists(atPath: driveC.path, isDirectory: &driveCIsDirectory),
+              driveCIsDirectory.boolValue else {
+            return false
+        }
+
+        for registryFile in ["system.reg", "user.reg"] {
+            var isDirectory: ObjCBool = false
+            let marker = url.appendingPathComponent(registryFile)
+            guard fileManager.fileExists(atPath: marker.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue else {
+                return false
+            }
+        }
+
+        return true
     }
 
     private static func makeLogFile(for game: GameEntry) throws -> URL {

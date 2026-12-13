@@ -10,6 +10,7 @@ enum RuntimeLaunchError: LocalizedError {
     case windowsExecutableNotConfigured
     case windowsExecutableNotFound(URL)
     case winePrefixNotFound(URL)
+    case winePrefixInvalid(URL)
     case alreadyRunning
     case launchFailed(String)
 
@@ -29,6 +30,8 @@ enum RuntimeLaunchError: LocalizedError {
             return "找不到有效的 Windows 游戏程序：\(url.path)"
         case .winePrefixNotFound(let url):
             return "找不到 Wine Prefix / CrossOver Bottle：\(url.path)"
+        case .winePrefixInvalid(let url):
+            return "所选目录不是已初始化的 Wine Prefix / CrossOver Bottle（缺少 drive_c、system.reg 或 user.reg）：\(url.path)"
         case .alreadyRunning:
             return "当前已有游戏正在运行。"
         case .launchFailed(let message):
@@ -92,10 +95,14 @@ final class RuntimeController: ObservableObject {
 
         var environment = ProcessInfo.processInfo.environment
         if let winePrefixPath, !winePrefixPath.isEmpty {
+            let prefixURL = URL(fileURLWithPath: winePrefixPath)
             var prefixIsDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: winePrefixPath, isDirectory: &prefixIsDirectory),
+            guard FileManager.default.fileExists(atPath: prefixURL.path, isDirectory: &prefixIsDirectory),
                   prefixIsDirectory.boolValue else {
-                throw RuntimeLaunchError.winePrefixNotFound(URL(fileURLWithPath: winePrefixPath))
+                throw RuntimeLaunchError.winePrefixNotFound(prefixURL)
+            }
+            guard Self.isValidWinePrefix(at: prefixURL) else {
+                throw RuntimeLaunchError.winePrefixInvalid(prefixURL)
             }
             environment["WINEPREFIX"] = winePrefixPath
         }
@@ -180,6 +187,30 @@ final class RuntimeController: ObservableObject {
         }
 
         throw RuntimeLaunchError.runtimeNotExecutable(selectedURL)
+    }
+
+    /// Checks the stable markers shared by initialized Wine prefixes and CrossOver bottles.
+    /// This is a structural sanity check, not a guarantee that the prefix is usable for a game.
+    private static func isValidWinePrefix(at url: URL) -> Bool {
+        let fileManager = FileManager.default
+
+        var driveCIsDirectory: ObjCBool = false
+        let driveC = url.appendingPathComponent("drive_c", isDirectory: true)
+        guard fileManager.fileExists(atPath: driveC.path, isDirectory: &driveCIsDirectory),
+              driveCIsDirectory.boolValue else {
+            return false
+        }
+
+        for registryFile in ["system.reg", "user.reg"] {
+            var isDirectory: ObjCBool = false
+            let marker = url.appendingPathComponent(registryFile)
+            guard fileManager.fileExists(atPath: marker.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue else {
+                return false
+            }
+        }
+
+        return true
     }
 
     private static func makeLogFile(for game: GameEntry) throws -> URL {

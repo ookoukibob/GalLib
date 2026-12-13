@@ -12,7 +12,7 @@ For a game that requires Windows-only DLL plugins or Win32 APIs, use a Wine-comp
 
 1. Install and configure Wine or CrossOver yourself.
 2. In GalLib → Runtime, choose the runtime's `wine` executable.
-3. Optionally choose an existing Wine Prefix or CrossOver Bottle. GalLib passes this directory through `WINEPREFIX`; it does not create, initialize, or modify the prefix.
+3. Optionally choose an existing, initialized Wine Prefix or CrossOver Bottle. GalLib passes this directory through `WINEPREFIX`; before launch it checks for the standard prefix structure (`drive_c`, `system.reg`, and `user.reg`). It does not create, initialize, or modify the prefix.
 4. In the game's detail view, choose the original Windows `.exe` belonging to that game.
 5. Select **通过 Wine 启动**. GalLib launches the executable directly (without a shell), sets the game's directory as the working directory, and records stdout/stderr in the normal GalLib log directory.
 
@@ -22,7 +22,7 @@ For CrossOver, the `wine` command is commonly located inside the CrossOver appli
 
 - A successful process launch does not prove the game is playable.
 - Wine does not guarantee that every Windows plugin, custom archive filter, codec, video path, input API, or DRM system will work.
-- The selected prefix must already exist and contain any dependencies the game needs.
+- The selected prefix must already exist, be initialized, and contain any dependencies the game needs.
 - The selected executable must be the game's own Windows build, not an installer, updater, or unrelated helper.
 - The native KiriKiri runtime and Wine runtime have separate compatibility characteristics; GalLib does not silently switch between them.
 - GalLib does not bundle Wine/CrossOver, game files, proprietary DLLs, or dependency installers.
